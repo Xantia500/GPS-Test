@@ -141,6 +141,217 @@ public final class TrackingState {
         }
     }
 
+    /** Instantané immuable des champs issus d'une seule phrase NMEA GGA. */
+    public static final class GgaSnapshot {
+        public final int fixQuality;
+        public final String qualityLabel;
+        public final int satellitesReported;
+        public final double hdop;
+        public final long elapsedMs;
+
+        private GgaSnapshot(int fixQuality, String qualityLabel, int satellitesReported,
+                            double hdop, long elapsedMs) {
+            this.fixQuality = fixQuality >= 0 && fixQuality <= 9 ? fixQuality : -1;
+            this.qualityLabel = qualityLabel;
+            this.satellitesReported = Math.max(0, Math.min(99, satellitesReported));
+            this.hdop = Double.isFinite(hdop) && hdop >= 0.0 ? hdop : Double.NaN;
+            this.elapsedMs = Math.max(0L, elapsedMs);
+        }
+
+        private static GgaSnapshot empty() {
+            return new GgaSnapshot(-1, null, 0, Double.NaN, 0L);
+        }
+
+        public boolean isFresh(long nowElapsedMs, long maxAgeMs) {
+            return elapsedMs > 0L && nowElapsedMs >= elapsedMs
+                    && maxAgeMs >= 0L && nowElapsedMs - elapsedMs <= maxAgeMs;
+        }
+
+        public String freshQualityLabel(long nowElapsedMs, long maxAgeMs) {
+            return isFresh(nowElapsedMs, maxAgeMs) ? qualityLabel : null;
+        }
+
+        public double freshHdop(long nowElapsedMs, long maxAgeMs) {
+            return isFresh(nowElapsedMs, maxAgeMs) ? hdop : Double.NaN;
+        }
+    }
+
+    /**
+     * Instantané d'un unique GnssStatus.Callback. La liste est copiée et
+     * non modifiable ; chaque compteur, C/N0, DOP géométrique et date décrit
+     * le même statut Android. Les capacités officielles de bandes restent
+     * séparées car elles ne proviennent pas nécessairement de ce callback.
+     */
+    public static final class SatelliteSnapshot {
+        public final List<SatInfo> satellites;
+        public final int seen;
+        public final int used;
+        public final int activeConstellations;
+        public final float bestCn0;
+        public final String bandCounters;
+        public final DopCalculator.Dop calculatedDop;
+        public final long elapsedMs;
+
+        private SatelliteSnapshot(List<SatInfo> satellites, int seen, int used,
+                                  int activeConstellations, float bestCn0,
+                                  String bandCounters, DopCalculator.Dop calculatedDop,
+                                  long elapsedMs) {
+            ArrayList<SatInfo> copy = new ArrayList<>();
+            if (satellites != null) {
+                for (SatInfo satellite : satellites) if (satellite != null) copy.add(satellite);
+            }
+            this.satellites = Collections.unmodifiableList(copy);
+            this.seen = Math.max(0, seen);
+            this.used = Math.max(0, Math.min(this.seen, used));
+            this.activeConstellations = Math.max(0, activeConstellations);
+            this.bestCn0 = Float.isFinite(bestCn0) && bestCn0 >= 0f ? bestCn0 : 0f;
+            this.bandCounters = bandCounters;
+            this.calculatedDop = calculatedDop;
+            this.elapsedMs = Math.max(0L, elapsedMs);
+        }
+
+        private static SatelliteSnapshot empty() {
+            return new SatelliteSnapshot(Collections.emptyList(), 0, 0, 0,
+                    0f, null, null, 0L);
+        }
+
+        public boolean isFresh(long nowElapsedMs, long maxAgeMs) {
+            return elapsedMs > 0L && nowElapsedMs >= elapsedMs
+                    && maxAgeMs >= 0L && nowElapsedMs - elapsedMs <= maxAgeMs;
+        }
+
+        public DopCalculator.Dop freshCalculatedDop(long nowElapsedMs, long maxAgeMs) {
+            return isFresh(nowElapsedMs, maxAgeMs) ? calculatedDop : null;
+        }
+    }
+
+    /** État cohérent des abonnements principaux et du canal de mesures brutes. */
+    public static final class GnssSubscriptionSnapshot {
+        public final long generation;
+        public final boolean locationSubscribed;
+        public final boolean satelliteStatusSubscribed;
+        public final boolean nmeaSubscribed;
+        public final boolean rawMeasurementsSubscribed;
+        public final boolean callbacksEnabled;
+        public final boolean suspended;
+        public final int attemptCount;
+        public final long lastAttemptElapsedMs;
+        public final long nextRetryElapsedMs;
+        public final long requestedLocationIntervalMs;
+        public final long locationSubscriptionSinceElapsedMs;
+        public final long nextRawMeasurementsRetryElapsedMs;
+
+        private GnssSubscriptionSnapshot(long generation, boolean locationSubscribed,
+                                         boolean satelliteStatusSubscribed, boolean nmeaSubscribed,
+                                         boolean rawMeasurementsSubscribed, boolean callbacksEnabled,
+                                         boolean suspended, int attemptCount,
+                                         long lastAttemptElapsedMs, long nextRetryElapsedMs,
+                                         long requestedLocationIntervalMs,
+                                         long locationSubscriptionSinceElapsedMs,
+                                         long nextRawMeasurementsRetryElapsedMs) {
+            this.generation = Math.max(0L, generation);
+            this.locationSubscribed = locationSubscribed;
+            this.satelliteStatusSubscribed = satelliteStatusSubscribed;
+            this.nmeaSubscribed = nmeaSubscribed;
+            this.rawMeasurementsSubscribed = rawMeasurementsSubscribed;
+            this.callbacksEnabled = callbacksEnabled;
+            this.suspended = suspended;
+            this.attemptCount = Math.max(0, attemptCount);
+            this.lastAttemptElapsedMs = Math.max(0L, lastAttemptElapsedMs);
+            this.nextRetryElapsedMs = Math.max(0L, nextRetryElapsedMs);
+            this.requestedLocationIntervalMs = Math.max(0L, requestedLocationIntervalMs);
+            this.locationSubscriptionSinceElapsedMs = Math.max(0L, locationSubscriptionSinceElapsedMs);
+            this.nextRawMeasurementsRetryElapsedMs = Math.max(0L, nextRawMeasurementsRetryElapsedMs);
+        }
+
+        private static GnssSubscriptionSnapshot empty() {
+            return new GnssSubscriptionSnapshot(0L, false, false, false,
+                    false, false, false, 0, 0L, 0L, 0L, 0L, 0L);
+        }
+
+        public boolean coreComplete() {
+            return locationSubscribed && satelliteStatusSubscribed && nmeaSubscribed;
+        }
+
+        public boolean retryPending(long nowElapsedMs) {
+            return nextRetryElapsedMs > 0L && nowElapsedMs < nextRetryElapsedMs;
+        }
+    }
+
+    /**
+     * Télémétrie d'observation des callbacks. Les intervalles sont calculés
+     * exclusivement avec elapsedRealtime ; ils décrivent l'espacement des
+     * callbacks reçus par l'application, pas la latence interne du chipset.
+     */
+    public static final class GnssCallbackDiagnosticsSnapshot {
+        public final long locationCount, satelliteCount, nmeaCount, measurementCount;
+        public final long lastLocationElapsedMs, lastSatelliteElapsedMs;
+        public final long lastNmeaElapsedMs, lastMeasurementElapsedMs;
+        public final long lastLocationIntervalMs, lastSatelliteIntervalMs;
+        public final long lastNmeaIntervalMs, lastMeasurementIntervalMs;
+        public final long maxLocationIntervalMs, maxSatelliteIntervalMs;
+        public final long maxNmeaIntervalMs, maxMeasurementIntervalMs;
+        /** Âge du fix Location à son arrivée, calculé sur elapsedRealtimeNanos. */
+        public final long lastLocationFixAgeMs, maxLocationFixAgeMs;
+        /** Durées de traitement locales ; elles ne mesurent pas la latence du chipset. */
+        public final long lastLocationProcessingNanos, maxLocationProcessingNanos;
+        public final long lastSatelliteProcessingNanos, maxSatelliteProcessingNanos;
+        public final long lastNmeaProcessingNanos, maxNmeaProcessingNanos;
+        public final long lastMeasurementProcessingNanos, maxMeasurementProcessingNanos;
+
+        private GnssCallbackDiagnosticsSnapshot(long locationCount, long satelliteCount,
+                                                long nmeaCount, long measurementCount,
+                                                long lastLocationElapsedMs, long lastSatelliteElapsedMs,
+                                                long lastNmeaElapsedMs, long lastMeasurementElapsedMs,
+                                                long lastLocationIntervalMs, long lastSatelliteIntervalMs,
+                                                long lastNmeaIntervalMs, long lastMeasurementIntervalMs,
+                                                long maxLocationIntervalMs, long maxSatelliteIntervalMs,
+                                                long maxNmeaIntervalMs, long maxMeasurementIntervalMs,
+                                                long lastLocationFixAgeMs, long maxLocationFixAgeMs,
+                                                long lastLocationProcessingNanos, long maxLocationProcessingNanos,
+                                                long lastSatelliteProcessingNanos, long maxSatelliteProcessingNanos,
+                                                long lastNmeaProcessingNanos, long maxNmeaProcessingNanos,
+                                                long lastMeasurementProcessingNanos, long maxMeasurementProcessingNanos) {
+            this.locationCount = locationCount;
+            this.satelliteCount = satelliteCount;
+            this.nmeaCount = nmeaCount;
+            this.measurementCount = measurementCount;
+            this.lastLocationElapsedMs = lastLocationElapsedMs;
+            this.lastSatelliteElapsedMs = lastSatelliteElapsedMs;
+            this.lastNmeaElapsedMs = lastNmeaElapsedMs;
+            this.lastMeasurementElapsedMs = lastMeasurementElapsedMs;
+            this.lastLocationIntervalMs = lastLocationIntervalMs;
+            this.lastSatelliteIntervalMs = lastSatelliteIntervalMs;
+            this.lastNmeaIntervalMs = lastNmeaIntervalMs;
+            this.lastMeasurementIntervalMs = lastMeasurementIntervalMs;
+            this.maxLocationIntervalMs = maxLocationIntervalMs;
+            this.maxSatelliteIntervalMs = maxSatelliteIntervalMs;
+            this.maxNmeaIntervalMs = maxNmeaIntervalMs;
+            this.maxMeasurementIntervalMs = maxMeasurementIntervalMs;
+            this.lastLocationFixAgeMs = lastLocationFixAgeMs;
+            this.maxLocationFixAgeMs = maxLocationFixAgeMs;
+            this.lastLocationProcessingNanos = lastLocationProcessingNanos;
+            this.maxLocationProcessingNanos = maxLocationProcessingNanos;
+            this.lastSatelliteProcessingNanos = lastSatelliteProcessingNanos;
+            this.maxSatelliteProcessingNanos = maxSatelliteProcessingNanos;
+            this.lastNmeaProcessingNanos = lastNmeaProcessingNanos;
+            this.maxNmeaProcessingNanos = maxNmeaProcessingNanos;
+            this.lastMeasurementProcessingNanos = lastMeasurementProcessingNanos;
+            this.maxMeasurementProcessingNanos = maxMeasurementProcessingNanos;
+        }
+
+        private static GnssCallbackDiagnosticsSnapshot empty() {
+            return new GnssCallbackDiagnosticsSnapshot(0, 0, 0, 0,
+                    0, 0, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0,
+                    -1, 0, -1, 0, -1, 0, -1, 0, -1, 0);
+        }
+
+        public static long ageMs(long nowElapsedMs, long lastElapsedMs) {
+            return lastElapsedMs > 0L && nowElapsedMs >= lastElapsedMs
+                    ? nowElapsedMs - lastElapsedMs : -1L;
+        }
+    }
+
     /** Renvoie une référence immuable : tous les champs décrivent la même publication. */
     public PositionSnapshot snapshotPosition() {
         return position;
@@ -219,11 +430,8 @@ public final class TrackingState {
     // ------------------------------------------------------------------
     // Satellites
     // ------------------------------------------------------------------
-    private final List<SatInfo> satellites = new ArrayList<>();
-    private volatile int satellitesSeen = 0;
-    private volatile int satellitesUsed = 0;
-    /** Constellations DISTINCTES ayant au moins un satellite utilisé. */
-    private volatile int activeConstellations = 0;
+    private volatile SatelliteSnapshot satelliteSnapshot = SatelliteSnapshot.empty();
+    /** Constellations DISTINCTES ayant au moins un satellite utilisé sont dans le snapshot. */
 
     // Chaîne de traitement GPX : accepté -> mis en file -> écrit.
     // Les compteurs sont cumulatifs pendant l'enregistrement ; queueDepth est
@@ -245,8 +453,6 @@ public final class TrackingState {
 
     /** Résultat du nettoyage de fin de session, ou null. */
     private volatile String cleanResult = null;
-    private volatile float maxCn0 = 0f;
-    private volatile String bandCounters = null;
     private volatile String bandSupport = null;
 
     // ------------------------------------------------------------------
@@ -254,18 +460,33 @@ public final class TrackingState {
     // ------------------------------------------------------------------
     /** Publication atomique des valeurs et de l'horodatage issus d'une trame GSA. */
     private volatile ReceiverDopSnapshot receiverDop = ReceiverDopSnapshot.empty();
-    /** HDOP rapporté par GGA : source de secours indépendante du GSA. */
-    private volatile double ggaHdop = Double.NaN;
-    private volatile long ggaHdopElapsedMs = 0L;
-    /** Qualité GGA, indépendante de la dimension GSA et datée pour expirer. */
-    private volatile String fixQuality = null;
-    private volatile long fixQualityElapsedMs = 0L;
-    private volatile DopCalculator.Dop calcDop = null;
-    private volatile long calcDopElapsedMs = 0L;
+    /** Groupe atomique qualité/HDOP/nombre annoncé et date d'une phrase GGA. */
+    private volatile GgaSnapshot ggaSnapshot = GgaSnapshot.empty();
     private volatile String nmeaGnsSummary = null;
     private volatile long nmeaGnsSummaryElapsedMs = 0L;
     private volatile String nmeaGstSummary = null;
     private volatile long nmeaGstSummaryElapsedMs = 0L;
+
+    // ------------------------------------------------------------------
+    // Cycle de vie GNSS et diagnostics des callbacks
+    // ------------------------------------------------------------------
+    private volatile GnssSubscriptionSnapshot gnssSubscriptionSnapshot =
+            GnssSubscriptionSnapshot.empty();
+    private volatile GnssCallbackDiagnosticsSnapshot gnssCallbackDiagnosticsSnapshot =
+            GnssCallbackDiagnosticsSnapshot.empty();
+    private long locationCallbackCount, satelliteCallbackCount, nmeaCallbackCount;
+    private long measurementCallbackCount;
+    private long previousLocationCallbackElapsedMs, previousSatelliteCallbackElapsedMs;
+    private long previousNmeaCallbackElapsedMs, previousMeasurementCallbackElapsedMs;
+    private long lastLocationCallbackIntervalMs = -1L, lastSatelliteCallbackIntervalMs = -1L;
+    private long lastNmeaCallbackIntervalMs = -1L, lastMeasurementCallbackIntervalMs = -1L;
+    private long maxLocationCallbackIntervalMs, maxSatelliteCallbackIntervalMs;
+    private long maxNmeaCallbackIntervalMs, maxMeasurementCallbackIntervalMs;
+    private long lastLocationFixAgeMs = -1L, maxLocationFixAgeMs;
+    private long lastLocationProcessingNanos = -1L, maxLocationProcessingNanos;
+    private long lastSatelliteProcessingNanos = -1L, maxSatelliteProcessingNanos;
+    private long lastNmeaProcessingNanos = -1L, maxNmeaProcessingNanos;
+    private long lastMeasurementProcessingNanos = -1L, maxMeasurementProcessingNanos;
 
     // ------------------------------------------------------------------
     // NMEA secondaire et télémétrie GNSS brute (mode Expert)
@@ -411,10 +632,7 @@ public final class TrackingState {
         sessionStartElapsedMs = Math.max(0L, nowElapsedMs);
         firstFixElapsedMs = -1L;
         resetPositionSnapshot();
-        synchronized (satellites) { satellites.clear(); }
-        satellitesSeen = 0;
-        satellitesUsed = 0;
-        activeConstellations = 0;
+        resetSatelliteSnapshot();
         // Invalide aussi les tâches I/O d'une session précédente. Un segment
         // peut terminer sa fermeture asynchrone après le redémarrage du suivi ;
         // son epoch ancien l'empêche alors de modifier les nouveaux compteurs.
@@ -424,15 +642,10 @@ public final class TrackingState {
         // L'instantané vide remet également hasAltitudeFix à false.
         modeReject = null;
         cleanResult = null;
-        maxCn0 = 0f;
-        bandCounters = null;
         resetReceiverDopSnapshot();
-        ggaHdop = Double.NaN;
-        ggaHdopElapsedMs = 0L;
-        fixQuality = null;
-        fixQualityElapsedMs = 0L;
-        calcDop = null;
-        calcDopElapsedMs = 0L;
+        resetGgaSnapshot();
+        resetGnssCallbackDiagnostics();
+        gnssSubscriptionSnapshot = GnssSubscriptionSnapshot.empty();
         nmeaGnsSummary = null;
         nmeaGnsSummaryElapsedMs = 0L;
         nmeaGstSummary = null;
@@ -445,18 +658,40 @@ public final class TrackingState {
         maxCn0Seen = 0f;
     }
 
-    /** Copie défensive : l'UI peut parcourir la liste sans risque de mutation. */
-    public List<SatInfo> snapshotSatellites() {
-        synchronized (satellites) {
-            return new ArrayList<>(satellites);
-        }
+    /** Capture atomique de la liste et de toutes les statistiques du même callback. */
+    public SatelliteSnapshot snapshotSatelliteStatus() {
+        return satelliteSnapshot;
     }
 
-    public void replaceSatellites(List<SatInfo> newList) {
-        synchronized (satellites) {
-            satellites.clear();
-            if (newList != null) satellites.addAll(newList);
-        }
+    /** Compatibilité : renvoie une copie modifiable de la liste du dernier statut. */
+    public List<SatInfo> snapshotSatellites() {
+        return new ArrayList<>(satelliteSnapshot.satellites);
+    }
+
+    /**
+     * Publication unique d'un GnssStatus et des dérivés calculés depuis sa
+     * liste. Les compteurs et le DOP ne peuvent plus provenir de callbacks
+     * différents au moment d'un rendu ou d'une décision de fix.
+     */
+    public synchronized void publishSatelliteStatus(List<SatInfo> newList, int seen,
+                                                     int used, int activeConstellations,
+                                                     float bestCn0, String bandCounters,
+                                                     DopCalculator.Dop calculatedDop,
+                                                     long elapsedMs) {
+        satelliteSnapshot = new SatelliteSnapshot(newList, seen, used,
+                activeConstellations, bestCn0, bandCounters, calculatedDop, elapsedMs);
+    }
+
+    /** Compatibilité historique, à ne pas employer pour publier un statut GNSS complet. */
+    public synchronized void replaceSatellites(List<SatInfo> newList) {
+        SatelliteSnapshot current = satelliteSnapshot;
+        satelliteSnapshot = new SatelliteSnapshot(newList, current.seen, current.used,
+                current.activeConstellations, current.bestCn0, current.bandCounters,
+                current.calculatedDop, current.elapsedMs);
+    }
+
+    private synchronized void resetSatelliteSnapshot() {
+        satelliteSnapshot = SatelliteSnapshot.empty();
     }
 
     // ------------------------------------------------------------------
@@ -510,11 +745,20 @@ public final class TrackingState {
         position = current.withBearingDeg(v);
     }
 
-    public int getSatellitesSeen() { return satellitesSeen; }
-    public void setSatellitesSeen(int v) { this.satellitesSeen = v; }
-    public int getSatellitesUsed() { return satellitesUsed; }
-    public int getActiveConstellations() { return activeConstellations; }
-    public void setActiveConstellations(int v) { this.activeConstellations = v; }
+    public int getSatellitesSeen() { return satelliteSnapshot.seen; }
+    public synchronized void setSatellitesSeen(int v) {
+        SatelliteSnapshot current = satelliteSnapshot;
+        satelliteSnapshot = new SatelliteSnapshot(current.satellites, v, current.used,
+                current.activeConstellations, current.bestCn0, current.bandCounters,
+                current.calculatedDop, current.elapsedMs);
+    }
+    public int getSatellitesUsed() { return satelliteSnapshot.used; }
+    public int getActiveConstellations() { return satelliteSnapshot.activeConstellations; }
+    public synchronized void setActiveConstellations(int v) {
+        SatelliteSnapshot current = satelliteSnapshot;
+        satelliteSnapshot = new SatelliteSnapshot(current.satellites, current.seen, current.used,
+                v, current.bestCn0, current.bandCounters, current.calculatedDop, current.elapsedMs);
+    }
 
     /** Points sérialisés avec succès par BufferedWriter (pas une garantie de fsync). */
     public String getCleanResult() { return cleanResult; }
@@ -616,11 +860,26 @@ public final class TrackingState {
     /** Points valides mais écartés par la politique d'espacement. */
     public int getPointsSkipped() { return pointsSkipped; }
     public void setPointsSkipped(int v) { this.pointsSkipped = v; }
-    public void setSatellitesUsed(int v) { this.satellitesUsed = v; }
-    public float getMaxCn0() { return maxCn0; }
-    public void setMaxCn0(float v) { this.maxCn0 = v; }
-    public String getBandCounters() { return bandCounters; }
-    public void setBandCounters(String v) { this.bandCounters = v; }
+    public synchronized void setSatellitesUsed(int v) {
+        SatelliteSnapshot current = satelliteSnapshot;
+        satelliteSnapshot = new SatelliteSnapshot(current.satellites, current.seen, v,
+                current.activeConstellations, current.bestCn0, current.bandCounters,
+                current.calculatedDop, current.elapsedMs);
+    }
+    public float getMaxCn0() { return satelliteSnapshot.bestCn0; }
+    public synchronized void setMaxCn0(float v) {
+        SatelliteSnapshot current = satelliteSnapshot;
+        satelliteSnapshot = new SatelliteSnapshot(current.satellites, current.seen, current.used,
+                current.activeConstellations, v, current.bandCounters,
+                current.calculatedDop, current.elapsedMs);
+    }
+    public String getBandCounters() { return satelliteSnapshot.bandCounters; }
+    public synchronized void setBandCounters(String v) {
+        SatelliteSnapshot current = satelliteSnapshot;
+        satelliteSnapshot = new SatelliteSnapshot(current.satellites, current.seen, current.used,
+                current.activeConstellations, current.bestCn0, v,
+                current.calculatedDop, current.elapsedMs);
+    }
     public String getBandSupport() { return bandSupport; }
     public void setBandSupport(String v) { this.bandSupport = v; }
 
@@ -662,12 +921,29 @@ public final class TrackingState {
     public double getFreshRxPdop(long nowElapsedMs, long maxAgeMs) {
         return receiverDop.freshPdop(nowElapsedMs, maxAgeMs);
     }
+    /** Capture atomique des champs qualité/HDOP/nombre annoncé issus d'une GGA. */
+    public GgaSnapshot snapshotGga() { return ggaSnapshot; }
+
+    public synchronized void setGgaSnapshot(int quality, String qualityLabel,
+                                            int satellitesReported, double hdop,
+                                            long elapsedMs) {
+        ggaSnapshot = new GgaSnapshot(quality, qualityLabel, satellitesReported,
+                hdop, elapsedMs);
+    }
+
+    private synchronized void resetGgaSnapshot() {
+        ggaSnapshot = GgaSnapshot.empty();
+    }
+
+    /** Compatibilité historique : mise à jour isolée sans prétendre changer de trame source. */
     public synchronized void setGgaHdop(double value, long elapsedMs) {
-        ggaHdop = value;
-        ggaHdopElapsedMs = Math.max(0L, elapsedMs);
+        GgaSnapshot current = ggaSnapshot;
+        // Un setter isolé ne doit pas dater artificiellement les champs frères.
+        ggaSnapshot = new GgaSnapshot(current.fixQuality, current.qualityLabel,
+                current.satellitesReported, value, 0L);
     }
     public synchronized double getFreshGgaHdop(long nowElapsedMs, long maxAgeMs) {
-        return isFresh(nowElapsedMs, ggaHdopElapsedMs, maxAgeMs) ? ggaHdop : Double.NaN;
+        return ggaSnapshot.freshHdop(nowElapsedMs, maxAgeMs);
     }
     public int getFreshNmeaFixType(long nowElapsedMs, long maxAgeMs) {
         return receiverDop.freshFixType(nowElapsedMs, maxAgeMs);
@@ -676,27 +952,193 @@ public final class TrackingState {
         return sample > 0L && now >= sample && maxAge >= 0L && now - sample <= maxAge;
     }
 
-    /** Compatibilité ancienne : valeur non datée, donc non considérée fraîche. */
-    public synchronized String getFixQuality() { return fixQuality; }
+    /** Compatibilité ancienne ; les chemins de production publient setGgaSnapshot(). */
+    public synchronized String getFixQuality() { return ggaSnapshot.qualityLabel; }
     public synchronized void setFixQuality(String v) {
-        this.fixQuality = v;
-        this.fixQualityElapsedMs = 0L;
+        GgaSnapshot current = ggaSnapshot;
+        ggaSnapshot = new GgaSnapshot(current.fixQuality, v,
+                current.satellitesReported, current.hdop, 0L);
     }
     public synchronized void setFixQuality(String value, long elapsedMs) {
-        fixQuality = value;
-        fixQualityElapsedMs = Math.max(0L, elapsedMs);
+        GgaSnapshot current = ggaSnapshot;
+        // Seule setGgaSnapshot() certifie qu'ils proviennent d'une même GGA.
+        ggaSnapshot = new GgaSnapshot(current.fixQuality, value,
+                current.satellitesReported, current.hdop, 0L);
     }
     public synchronized String getFreshFixQuality(long nowElapsedMs, long maxAgeMs) {
-        return isFresh(nowElapsedMs, fixQualityElapsedMs, maxAgeMs) ? fixQuality : null;
+        return ggaSnapshot.freshQualityLabel(nowElapsedMs, maxAgeMs);
     }
-    public DopCalculator.Dop getCalcDop() { return calcDop; }
-    public void setCalcDop(DopCalculator.Dop v) { this.calcDop = v; }
+    public DopCalculator.Dop getCalcDop() { return satelliteSnapshot.calculatedDop; }
+    public synchronized void setCalcDop(DopCalculator.Dop v) {
+        SatelliteSnapshot current = satelliteSnapshot;
+        satelliteSnapshot = new SatelliteSnapshot(current.satellites, current.seen,
+                current.used, current.activeConstellations, current.bestCn0,
+                current.bandCounters, v, current.elapsedMs);
+    }
     public synchronized void setCalcDop(DopCalculator.Dop v, long elapsedMs) {
-        calcDop = v;
-        calcDopElapsedMs = Math.max(0L, elapsedMs);
+        SatelliteSnapshot current = satelliteSnapshot;
+        satelliteSnapshot = new SatelliteSnapshot(current.satellites, current.seen,
+                current.used, current.activeConstellations, current.bestCn0,
+                current.bandCounters, v, elapsedMs);
     }
-    public synchronized DopCalculator.Dop getFreshCalcDop(long nowElapsedMs, long maxAgeMs) {
-        return isFresh(nowElapsedMs, calcDopElapsedMs, maxAgeMs) ? calcDop : null;
+    public DopCalculator.Dop getFreshCalcDop(long nowElapsedMs, long maxAgeMs) {
+        return satelliteSnapshot.freshCalculatedDop(nowElapsedMs, maxAgeMs);
+    }
+
+    /** Publie en une référence les états d'abonnement et le prochain retry. */
+    public void setGnssSubscriptionSnapshot(long generation, boolean locationSubscribed,
+                                            boolean satelliteStatusSubscribed,
+                                            boolean nmeaSubscribed, boolean rawMeasurementsSubscribed,
+                                            boolean callbacksEnabled, boolean suspended,
+                                            int attemptCount, long lastAttemptElapsedMs,
+                                            long nextRetryElapsedMs,
+                                            long requestedLocationIntervalMs,
+                                            long locationSubscriptionSinceElapsedMs,
+                                            long nextRawMeasurementsRetryElapsedMs) {
+        gnssSubscriptionSnapshot = new GnssSubscriptionSnapshot(generation,
+                locationSubscribed, satelliteStatusSubscribed, nmeaSubscribed,
+                rawMeasurementsSubscribed, callbacksEnabled, suspended,
+                attemptCount, lastAttemptElapsedMs, nextRetryElapsedMs,
+                requestedLocationIntervalMs, locationSubscriptionSinceElapsedMs,
+                nextRawMeasurementsRetryElapsedMs);
+    }
+
+    public GnssSubscriptionSnapshot snapshotGnssSubscriptions() {
+        return gnssSubscriptionSnapshot;
+    }
+
+    public GnssCallbackDiagnosticsSnapshot snapshotGnssCallbackDiagnostics() {
+        return gnssCallbackDiagnosticsSnapshot;
+    }
+
+    public synchronized void recordLocationCallback(long elapsedMs) {
+        recordLocationCallback(elapsedMs, -1L);
+    }
+
+    public synchronized void recordLocationCallback(long elapsedMs, long fixAgeMs) {
+        locationCallbackCount++;
+        lastLocationCallbackIntervalMs = interval(previousLocationCallbackElapsedMs, elapsedMs);
+        if (lastLocationCallbackIntervalMs >= 0L) {
+            maxLocationCallbackIntervalMs = Math.max(maxLocationCallbackIntervalMs,
+                    lastLocationCallbackIntervalMs);
+        }
+        previousLocationCallbackElapsedMs = monotonicMaximum(previousLocationCallbackElapsedMs, elapsedMs);
+        lastLocationFixAgeMs = fixAgeMs >= 0L ? fixAgeMs : -1L;
+        if (fixAgeMs >= 0L) maxLocationFixAgeMs = Math.max(maxLocationFixAgeMs, fixAgeMs);
+        publishGnssCallbackDiagnostics();
+    }
+
+    public synchronized void recordSatelliteCallback(long elapsedMs) {
+        satelliteCallbackCount++;
+        lastSatelliteCallbackIntervalMs = interval(previousSatelliteCallbackElapsedMs, elapsedMs);
+        if (lastSatelliteCallbackIntervalMs >= 0L) {
+            maxSatelliteCallbackIntervalMs = Math.max(maxSatelliteCallbackIntervalMs,
+                    lastSatelliteCallbackIntervalMs);
+        }
+        previousSatelliteCallbackElapsedMs = monotonicMaximum(previousSatelliteCallbackElapsedMs, elapsedMs);
+        publishGnssCallbackDiagnostics();
+    }
+
+    public synchronized void recordNmeaCallback(long elapsedMs) {
+        nmeaCallbackCount++;
+        lastNmeaCallbackIntervalMs = interval(previousNmeaCallbackElapsedMs, elapsedMs);
+        if (lastNmeaCallbackIntervalMs >= 0L) {
+            maxNmeaCallbackIntervalMs = Math.max(maxNmeaCallbackIntervalMs,
+                    lastNmeaCallbackIntervalMs);
+        }
+        previousNmeaCallbackElapsedMs = monotonicMaximum(previousNmeaCallbackElapsedMs, elapsedMs);
+        publishGnssCallbackDiagnostics();
+    }
+
+    public synchronized void recordMeasurementCallback(long elapsedMs) {
+        measurementCallbackCount++;
+        lastMeasurementCallbackIntervalMs = interval(previousMeasurementCallbackElapsedMs, elapsedMs);
+        if (lastMeasurementCallbackIntervalMs >= 0L) {
+            maxMeasurementCallbackIntervalMs = Math.max(maxMeasurementCallbackIntervalMs,
+                    lastMeasurementCallbackIntervalMs);
+        }
+        previousMeasurementCallbackElapsedMs = monotonicMaximum(previousMeasurementCallbackElapsedMs, elapsedMs);
+        publishGnssCallbackDiagnostics();
+    }
+
+    public synchronized void recordLocationProcessingDuration(long durationNanos) {
+        lastLocationProcessingNanos = validDuration(durationNanos);
+        if (lastLocationProcessingNanos >= 0L) {
+            maxLocationProcessingNanos = Math.max(maxLocationProcessingNanos, lastLocationProcessingNanos);
+        }
+        publishGnssCallbackDiagnostics();
+    }
+
+    public synchronized void recordSatelliteProcessingDuration(long durationNanos) {
+        lastSatelliteProcessingNanos = validDuration(durationNanos);
+        if (lastSatelliteProcessingNanos >= 0L) {
+            maxSatelliteProcessingNanos = Math.max(maxSatelliteProcessingNanos, lastSatelliteProcessingNanos);
+        }
+        publishGnssCallbackDiagnostics();
+    }
+
+    public synchronized void recordNmeaProcessingDuration(long durationNanos) {
+        lastNmeaProcessingNanos = validDuration(durationNanos);
+        if (lastNmeaProcessingNanos >= 0L) {
+            maxNmeaProcessingNanos = Math.max(maxNmeaProcessingNanos, lastNmeaProcessingNanos);
+        }
+        publishGnssCallbackDiagnostics();
+    }
+
+    public synchronized void recordMeasurementProcessingDuration(long durationNanos) {
+        lastMeasurementProcessingNanos = validDuration(durationNanos);
+        if (lastMeasurementProcessingNanos >= 0L) {
+            maxMeasurementProcessingNanos = Math.max(maxMeasurementProcessingNanos, lastMeasurementProcessingNanos);
+        }
+        publishGnssCallbackDiagnostics();
+    }
+
+    private static long validDuration(long durationNanos) {
+        return durationNanos >= 0L ? durationNanos : -1L;
+    }
+
+    private static long interval(long previousElapsedMs, long currentElapsedMs) {
+        return previousElapsedMs > 0L && currentElapsedMs >= previousElapsedMs
+                ? currentElapsedMs - previousElapsedMs : -1L;
+    }
+
+    private static long monotonicMaximum(long previousElapsedMs, long currentElapsedMs) {
+        return currentElapsedMs >= previousElapsedMs
+                ? Math.max(0L, currentElapsedMs) : previousElapsedMs;
+    }
+
+    private void publishGnssCallbackDiagnostics() {
+        gnssCallbackDiagnosticsSnapshot = new GnssCallbackDiagnosticsSnapshot(
+                locationCallbackCount, satelliteCallbackCount, nmeaCallbackCount,
+                measurementCallbackCount, previousLocationCallbackElapsedMs,
+                previousSatelliteCallbackElapsedMs, previousNmeaCallbackElapsedMs,
+                previousMeasurementCallbackElapsedMs, lastLocationCallbackIntervalMs,
+                lastSatelliteCallbackIntervalMs, lastNmeaCallbackIntervalMs,
+                lastMeasurementCallbackIntervalMs, maxLocationCallbackIntervalMs,
+                maxSatelliteCallbackIntervalMs, maxNmeaCallbackIntervalMs,
+                maxMeasurementCallbackIntervalMs, lastLocationFixAgeMs, maxLocationFixAgeMs,
+                lastLocationProcessingNanos, maxLocationProcessingNanos,
+                lastSatelliteProcessingNanos, maxSatelliteProcessingNanos,
+                lastNmeaProcessingNanos, maxNmeaProcessingNanos,
+                lastMeasurementProcessingNanos, maxMeasurementProcessingNanos);
+    }
+
+    private synchronized void resetGnssCallbackDiagnostics() {
+        locationCallbackCount = satelliteCallbackCount = nmeaCallbackCount = 0L;
+        measurementCallbackCount = 0L;
+        previousLocationCallbackElapsedMs = previousSatelliteCallbackElapsedMs = 0L;
+        previousNmeaCallbackElapsedMs = previousMeasurementCallbackElapsedMs = 0L;
+        lastLocationCallbackIntervalMs = lastSatelliteCallbackIntervalMs = -1L;
+        lastNmeaCallbackIntervalMs = lastMeasurementCallbackIntervalMs = -1L;
+        maxLocationCallbackIntervalMs = maxSatelliteCallbackIntervalMs = 0L;
+        maxNmeaCallbackIntervalMs = maxMeasurementCallbackIntervalMs = 0L;
+        lastLocationFixAgeMs = -1L;
+        maxLocationFixAgeMs = 0L;
+        lastLocationProcessingNanos = lastSatelliteProcessingNanos = -1L;
+        lastNmeaProcessingNanos = lastMeasurementProcessingNanos = -1L;
+        maxLocationProcessingNanos = maxSatelliteProcessingNanos = 0L;
+        maxNmeaProcessingNanos = maxMeasurementProcessingNanos = 0L;
+        gnssCallbackDiagnosticsSnapshot = GnssCallbackDiagnosticsSnapshot.empty();
     }
 
     public synchronized void setNmeaGnsSummary(String value, long elapsedMs) {

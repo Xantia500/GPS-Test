@@ -54,6 +54,14 @@ public class ExpertActivity extends AppCompatActivity {
                 SimpleDateFormat format = new SimpleDateFormat("HH:mm:ss", Locale.FRANCE);
                 format.setTimeZone(TimeZone.getDefault());
                 clock7seg.setText(format.format(new Date()));
+                // Les âges de réception doivent continuer à évoluer même si
+                // le GNSS devient silencieux : rafraîchir le panneau Expert
+                // à 1 Hz sans déplacer le lecteur dans son texte défilant.
+                int previousScrollY = tvMeasurements != null ? tvMeasurements.getScrollY() : 0;
+                renderState();
+                if (tvMeasurements != null) {
+                    tvMeasurements.post(() -> tvMeasurements.scrollTo(0, previousScrollY));
+                }
                 ui.postDelayed(this, 1000L);
             }
         }
@@ -220,6 +228,7 @@ public class ExpertActivity extends AppCompatActivity {
                 state.getRawCsvRowsPending(), state.getRawCsvRowsWritten(),
                 state.getRawCsvRowsDropped()));
         details.append("\nHorodatages de réception : UTC (ms Unix) et temps monotone (ns depuis le démarrage).\n");
+        appendGnssRuntimeDiagnostics(details, android.os.SystemClock.elapsedRealtime());
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
             details.append("Full tracking demandé : ")
                     .append(Prefs.readRawFullTracking(this)
@@ -249,6 +258,151 @@ public class ExpertActivity extends AppCompatActivity {
             try { canShare = new File(path).isFile(); } catch (RuntimeException ignored) { }
         }
         btnSave.setEnabled(canShare);
+    }
+
+    /** Diagnostics observés par l'application ; aucun âge n'utilise l'heure civile. */
+    private void appendGnssRuntimeDiagnostics(StringBuilder out, long nowElapsedMs) {
+        TrackingState.GnssSubscriptionSnapshot subscriptions =
+                state.snapshotGnssSubscriptions();
+        TrackingState.GnssCallbackDiagnosticsSnapshot callbacks =
+                state.snapshotGnssCallbackDiagnostics();
+        out.append("\nÉTAT DES ABONNEMENTS GNSS\n");
+        out.append("Position : ").append(subscriptionLabel(subscriptions.locationSubscribed))
+                .append(" · satellites : ").append(subscriptionLabel(subscriptions.satelliteStatusSubscribed))
+                .append(" · NMEA : ").append(subscriptionLabel(subscriptions.nmeaSubscribed))
+                .append(" · mesures brutes : ").append(subscriptionLabel(subscriptions.rawMeasurementsSubscribed))
+                .append('\n');
+        out.append("Callbacks activés : ").append(subscriptions.callbacksEnabled ? "oui" : "non")
+                .append(" · suivi suspendu : ").append(subscriptions.suspended ? "oui" : "non")
+                .append(" · génération : ").append(subscriptions.generation)
+                .append(" · tentatives depuis démarrage du service : ").append(subscriptions.attemptCount)
+                .append('\n');
+        out.append("Position demandée : ")
+                .append(subscriptions.requestedLocationIntervalMs > 0L
+                        ? subscriptions.requestedLocationIntervalMs + " ms" : "inconnue")
+                .append(" · abonnement actif depuis : ");
+        long subscriptionAge = TrackingState.GnssCallbackDiagnosticsSnapshot.ageMs(
+                nowElapsedMs, subscriptions.locationSubscriptionSinceElapsedMs);
+        out.append(subscriptionAge >= 0L ? subscriptionAge + " ms" : "—").append('\n');
+        if (subscriptions.nextRetryElapsedMs > 0L) {
+            long remaining = Math.max(0L, subscriptions.nextRetryElapsedMs - nowElapsedMs);
+            out.append("Prochaine tentative abonnements principaux : ")
+                    .append(remaining).append(" ms (temps monotone)\n");
+        } else {
+            out.append("Prochaine tentative abonnements principaux : aucune planifiée\n");
+        }
+        if (subscriptions.nextRawMeasurementsRetryElapsedMs == Long.MAX_VALUE) {
+            out.append("Prochaine tentative mesures brutes : bloquée (support, permission ou API)\n");
+        } else if (subscriptions.nextRawMeasurementsRetryElapsedMs > 0L) {
+            long remaining = Math.max(0L,
+                    subscriptions.nextRawMeasurementsRetryElapsedMs - nowElapsedMs);
+            out.append("Prochaine tentative mesures brutes : ").append(remaining)
+                    .append(" ms (temps monotone)\n");
+        } else {
+            out.append("Prochaine tentative mesures brutes : aucune planifiée\n");
+        }
+
+        out.append("\nCALLBACKS REÇUS — cadence observée par l'application\n");
+        appendCallbackLine(out, "Position", callbacks.locationCount,
+                callbacks.lastLocationElapsedMs, callbacks.lastLocationIntervalMs,
+                callbacks.maxLocationIntervalMs, nowElapsedMs);
+        appendCallbackLine(out, "Statut satellites", callbacks.satelliteCount,
+                callbacks.lastSatelliteElapsedMs, callbacks.lastSatelliteIntervalMs,
+                callbacks.maxSatelliteIntervalMs, nowElapsedMs);
+        appendCallbackLine(out, "NMEA", callbacks.nmeaCount,
+                callbacks.lastNmeaElapsedMs, callbacks.lastNmeaIntervalMs,
+                callbacks.maxNmeaIntervalMs, nowElapsedMs);
+        appendCallbackLine(out, "Mesures brutes", callbacks.measurementCount,
+                callbacks.lastMeasurementElapsedMs, callbacks.lastMeasurementIntervalMs,
+                callbacks.maxMeasurementIntervalMs, nowElapsedMs);
+        out.append("Durée de traitement locale (dernier / maximum) :\n");
+        appendProcessingLine(out, "Position", callbacks.lastLocationProcessingNanos,
+                callbacks.maxLocationProcessingNanos);
+        appendProcessingLine(out, "Statut satellites", callbacks.lastSatelliteProcessingNanos,
+                callbacks.maxSatelliteProcessingNanos);
+        appendProcessingLine(out, "NMEA", callbacks.lastNmeaProcessingNanos,
+                callbacks.maxNmeaProcessingNanos);
+        appendProcessingLine(out, "Mesures brutes", callbacks.lastMeasurementProcessingNanos,
+                callbacks.maxMeasurementProcessingNanos);
+        out.append("Âge du fix Location à réception : ")
+                .append(callbacks.lastLocationFixAgeMs >= 0L
+                        ? callbacks.lastLocationFixAgeMs + " ms" : "inconnu (timestamp monotone absent/invalide)")
+                .append(" · maximum observé : ")
+                .append(callbacks.maxLocationFixAgeMs > 0L
+                        ? callbacks.maxLocationFixAgeMs + " ms" : "—")
+                .append('\n');
+
+        TrackingState.GgaSnapshot gga = state.snapshotGga();
+        long ggaAge = TrackingState.GnssCallbackDiagnosticsSnapshot.ageMs(
+                nowElapsedMs, gga.elapsedMs);
+        out.append("\nDernière GGA : ")
+                .append(ggaAge >= 0L ? ggaAge + " ms" : "jamais / horodatage inconnu")
+                .append(" · qualité ").append(gga.qualityLabel == null ? "—" : gga.qualityLabel)
+                .append(" · satellites annoncés par GGA : ").append(gga.satellitesReported)
+                .append(" · HDOP GGA : ").append(Double.isFinite(gga.hdop)
+                        ? String.format(Locale.ROOT, "%.2f", gga.hdop) : "—")
+                .append('\n');
+
+        TrackingState.ReceiverDopSnapshot gsa = state.snapshotReceiverDop();
+        long gsaAge = TrackingState.GnssCallbackDiagnosticsSnapshot.ageMs(
+                nowElapsedMs, gsa.elapsedMs);
+        int gsaFixType = gsa.freshFixType(nowElapsedMs, 60_000L);
+        out.append("Dernière GSA : ")
+                .append(gsaAge >= 0L ? gsaAge + " ms" : "jamais / horodatage inconnu")
+                .append(" · dimension : ").append(gsaFixType == 2 ? "2D" : gsaFixType == 3 ? "3D" : "—")
+                .append(" · HDOP/VDOP/PDOP : ")
+                .append(formatDopValue(gsa.freshHdop(nowElapsedMs, 60_000L))).append(" / ")
+                .append(formatDopValue(gsa.freshVdop(nowElapsedMs, 60_000L))).append(" / ")
+                .append(formatDopValue(gsa.freshPdop(nowElapsedMs, 60_000L))).append('\n');
+
+        TrackingState.SatelliteSnapshot satelliteStatus = state.snapshotSatelliteStatus();
+        long satelliteAge = TrackingState.GnssCallbackDiagnosticsSnapshot.ageMs(
+                nowElapsedMs, satelliteStatus.elapsedMs);
+        out.append("Dernier statut satellites : ")
+                .append(satelliteAge >= 0L ? satelliteAge + " ms" : "jamais / horodatage inconnu")
+                .append(" · visibles : ").append(satelliteStatus.seen)
+                .append(" · utilisés dans le fix : ").append(satelliteStatus.used)
+                .append(" · constellations actives : ").append(satelliteStatus.activeConstellations)
+                .append('\n');
+        out.append("Les âges et intervalles utilisent elapsedRealtime / elapsedRealtimeNanos. Les durées de traitement mesurent uniquement le travail exécuté dans le callback de l'application ; elles ne révèlent pas la latence interne du chipset ni le délai IPC exact du fournisseur Android.\n");
+    }
+
+    private static String subscriptionLabel(boolean subscribed) {
+        return subscribed ? "inscrit" : "non inscrit";
+    }
+
+    private static void appendCallbackLine(StringBuilder out, String label, long count,
+                                           long lastElapsedMs, long lastIntervalMs,
+                                           long maxIntervalMs, long nowElapsedMs) {
+        long age = TrackingState.GnssCallbackDiagnosticsSnapshot.ageMs(
+                nowElapsedMs, lastElapsedMs);
+        out.append(label).append(" : ").append(count).append(" reçus · dernier il y a ")
+                .append(age >= 0L ? age + " ms" : "—")
+                .append(" · intervalle récent ")
+                .append(lastIntervalMs >= 0L ? lastIntervalMs + " ms" : "—")
+                .append(" · intervalle max observé ")
+                .append(maxIntervalMs > 0L ? maxIntervalMs + " ms" : "—")
+                .append('\n');
+    }
+
+    private static String formatDopValue(double value) {
+        return Double.isFinite(value) && value > 0d
+                ? String.format(Locale.ROOT, "%.2f", value) : "—";
+    }
+
+    private static void appendProcessingLine(StringBuilder out, String label,
+                                             long lastNanos, long maxNanos) {
+        out.append(label).append(" : ")
+                .append(formatDurationNanos(lastNanos)).append(" / ")
+                .append(formatDurationNanos(maxNanos)).append('\n');
+    }
+
+    private static String formatDurationNanos(long nanos) {
+        if (nanos < 0L) return "—";
+        if (nanos < 1_000_000L) {
+            return String.format(Locale.ROOT, "%.1f µs", nanos / 1_000d);
+        }
+        return String.format(Locale.ROOT, "%.2f ms", nanos / 1_000_000d);
     }
 
     private void shareFinalizedCsv() {

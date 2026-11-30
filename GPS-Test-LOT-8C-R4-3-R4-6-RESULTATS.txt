@@ -1,0 +1,37 @@
+GPS-Test — LOT 8C-R4.3 à R4.6
+Date : 30 novembre 2026
+Base : LOT 8C-R4.2
+
+TESTS JVM
+Commande : bash tools/run_jvm_tests.sh
+Résultat : 57 suites, 1 862 assertions réussies, 0 échec.
+
+AUDITS STATIQUES
+python3 -m py_compile tools/*.py : OK
+python3 tools/verify_android_project.py : OK — 18 XML, 98 sources Java ; AAPT2, ressources R, manifeste, permissions FGS et SDK cohérents.
+python3 tools/verify_offline_map_architecture.py : OK — 117 fichiers ; architecture cartographique locale/vectorielle, aucun moteur/provider raster.
+
+CONTRATS GPX / RÉCUPÉRATION
+verify_gpx_async_open.py : OK
+verify_gpx_checkpoint.py : OK
+verify_gpx_recovery.py : OK
+verify_gpx_recovery_publication.py : OK
+verify_gpx_recovery_retry.py : OK
+verify_gpx_recovery_retention.py : OK
+verify_gpx_recovery_management.py : OK
+verify_gpx_recovery_verification.py : OK
+
+CONTRATS GNSS / SNAPSHOTS / CYCLE DE VIE
+verify_tracking_position_snapshot.py : OK (R4.1)
+verify_tracking_receiver_dop_snapshot.py : OK (R4.2)
+verify_tracking_gga_snapshot.py : OK (R4.3)
+verify_tracking_satellite_snapshot.py : OK (R4.4)
+verify_gnss_lifecycle_diagnostics.py : OK (R4.5/R4.6)
+
+PORTÉE DES TESTS
+Les tests JVM valident les modèles purs et les invariants testables sans Android. Les audits statiques vérifient la structure des chemins critiques et leur présence dans GitHub Actions. Ils ne remplacent ni AAPT2/AGP/Lint sur la CI Android réelle, ni les tests instrumentés et GNSS terrain.
+
+COMPILATION ANDROID / LINT
+Aucune tâche Gradle/Android, assembleDebug, lintDebug, compilation APK, test instrumenté, ADB ou essai sur appareil n'a été lancée par l'assistant. La compilation Android et Android Lint de R4.3–R4.6 doivent être exécutés par l'utilisateur via GitHub Actions.
+
+Aucun fichier GitHub n'a été modifié par l'assistant.

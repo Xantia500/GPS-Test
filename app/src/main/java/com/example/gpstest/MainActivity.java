@@ -801,6 +801,7 @@ public class MainActivity extends AppCompatActivity {
      */
     private void renderHud(TrackingState.PositionSnapshot position,
                            TrackingState.ReceiverDopSnapshot receiverDop,
+                           TrackingState.SatelliteSnapshot satellites,
                            long renderElapsedMs) {
         if (tvHudClock == null) return;
 
@@ -816,8 +817,7 @@ public class MainActivity extends AppCompatActivity {
         tvHudFix.setTextColor(getResources().getColor(
                 StatusHud.fixColorRes(receiverFixType, anyFix, altitudeAvailable), getTheme()));
 
-        tvHudSats.setText(StatusHud.satsLabel(
-                state.getSatellitesUsed(), state.getSatellitesSeen()));
+        tvHudSats.setText(StatusHud.satsLabel(satellites.used, satellites.seen));
 
         tvHudBattery.setText(StatusHud.readBattery(this).label());
     }
@@ -827,6 +827,8 @@ public class MainActivity extends AppCompatActivity {
         boolean signalOk = state.isSignalOk();
         TrackingState.PositionSnapshot position = state.snapshotPosition();
         final TrackingState.ReceiverDopSnapshot receiverDop = state.snapshotReceiverDop();
+        final TrackingState.GgaSnapshot gga = state.snapshotGga();
+        final TrackingState.SatelliteSnapshot satellites = state.snapshotSatelliteStatus();
         // Lire l'horloge après la capture : une trame publiée juste avant le
         // snapshot ne peut pas avoir un horodatage monotone postérieur à now.
         final long renderElapsedMs = android.os.SystemClock.elapsedRealtime();
@@ -866,9 +868,9 @@ public class MainActivity extends AppCompatActivity {
             // nombre de constellations actives, l'utilisateur découvre au
             // passage que son téléphone mélange GPS et Galileo.
             if (reject.equals(FixQuality.RejectReason.TOO_FEW_SATELLITES.label)) {
-                int used = state.getSatellitesUsed();
+                int used = satellites.used;
                 int need = FixQuality.minSatellitesFor(
-                        Math.max(1, state.getActiveConstellations()));
+                        Math.max(1, satellites.activeConstellations));
                 tvStatus.setText(getString(R.string.status_sat_short, used, need));
             } else {
                 tvStatus.setText(getString(R.string.status_signal_invalid, reject));
@@ -893,7 +895,7 @@ public class MainActivity extends AppCompatActivity {
         // GRISAGE — on grise dès que la réception n'est pas valide, qu'on
         // ait déjà eu un fix ou non. Une position à 200 m de précision
         // affichée en pleine opacité est un mensonge, même si elle est neuve.
-        renderHud(position, receiverDop, renderElapsedMs);
+        renderHud(position, receiverDop, satellites, renderElapsedMs);
 
         float alpha = (running && !signalOk) ? 0.35f : 1.0f;
         if (grpPosition != null) {
@@ -936,13 +938,12 @@ public class MainActivity extends AppCompatActivity {
 
         // Satellites
         tvSats.setText(String.format(Locale.FRANCE, "%d vus / %d utilisés",
-                state.getSatellitesSeen(), state.getSatellitesUsed()));
-        pbSnr.setProgress(Math.round(
-                Utils.snrFraction(state.getMaxCn0()) * 100f));
-        tvBands.setText(state.getBandCounters() == null ? "—" : state.getBandCounters());
+                satellites.seen, satellites.used));
+        pbSnr.setProgress(Math.round(Utils.snrFraction(satellites.bestCn0) * 100f));
+        tvBands.setText(satellites.bandCounters == null ? "—" : satellites.bandCounters);
         tvBandSupport.setText(state.getBandSupport() == null
                 ? "Bandes : détection en cours…" : state.getBandSupport());
-        List<SatInfo> snapshot = state.snapshotSatellites();
+        List<SatInfo> snapshot = satellites.satellites;
         tvConstellationSummary.setText(SatelliteFilter.constellationSummary(snapshot));
 
         applySatelliteFilter(snapshot);
@@ -951,7 +952,7 @@ public class MainActivity extends AppCompatActivity {
         // restent deux sources explicitement séparées.
         long dopNowElapsed = renderElapsedMs;
         int nmeaFixType = receiverDop.freshFixType(dopNowElapsed, 5_000L);
-        String qualityLabel = state.getFreshFixQuality(dopNowElapsed, 5_000L);
+        String qualityLabel = gga.freshQualityLabel(dopNowElapsed, 5_000L);
         String dimensionLabel = nmeaFixType == 2 ? "GSA 2D"
                 : nmeaFixType == 3 ? "GSA 3D"
                 : nmeaFixType == 1 ? "GSA sans fix" : null;
@@ -964,12 +965,12 @@ public class MainActivity extends AppCompatActivity {
         double rxH = receiverDop.freshHdop(dopNowElapsed, 5_000L);
         String rxHSource = "GSA";
         if (!Double.isFinite(rxH) || rxH <= 0) {
-            rxH = state.getFreshGgaHdop(dopNowElapsed, 5_000L);
+            rxH = gga.freshHdop(dopNowElapsed, 5_000L);
             rxHSource = "GGA";
         }
         double rxV = receiverDop.freshVdop(dopNowElapsed, 5_000L);
         double rxP = receiverDop.freshPdop(dopNowElapsed, 5_000L);
-        DopCalculator.Dop calc = state.getFreshCalcDop(dopNowElapsed, 5_000L);
+        DopCalculator.Dop calc = satellites.freshCalculatedDop(dopNowElapsed, 5_000L);
         tvHdop.setText(formatDopPair(rxH, calc != null ? calc.hdop : Double.NaN, true,
                 Double.isFinite(rxH) && rxH > 0 ? rxHSource : "Rx"));
         tvVdop.setText(formatDopPair(rxV, calc != null ? calc.vdop : Double.NaN, false, "GSA"));
@@ -1310,7 +1311,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void applySatelliteFilter() {
-        applySatelliteFilter(state.snapshotSatellites());
+        applySatelliteFilter(state.snapshotSatelliteStatus().satellites);
     }
 
     private void applySatelliteFilter(List<SatInfo> snapshot) {

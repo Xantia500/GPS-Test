@@ -75,7 +75,7 @@ def main() -> int:
                     label + " ne relit pas séparément les champs position : " + forbidden)
     require("TrackingState.PositionSnapshot position = state.snapshotPosition();" in activity
             and "private void renderHud(TrackingState.PositionSnapshot position," in activity
-            and "renderHud(position, receiverDop, renderElapsedMs);" in activity
+            and "renderHud(position, receiverDop, satellites, renderElapsedMs);" in activity
             and "position.hasAltitudeFix" in activity,
             "le bandeau et les données détaillées utilisent le même snapshot de rendu")
     require("renderDatumAndAstro(position)" in activity,

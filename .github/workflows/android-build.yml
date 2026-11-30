@@ -82,6 +82,15 @@ jobs:
       - name: Verify atomic GNSS receiver DOP snapshot contract
         run: python3 tools/verify_tracking_receiver_dop_snapshot.py
 
+      - name: Verify atomic GNSS GGA sentence snapshot contract
+        run: python3 tools/verify_tracking_gga_snapshot.py
+
+      - name: Verify atomic GNSS satellite status snapshot contract
+        run: python3 tools/verify_tracking_satellite_snapshot.py
+
+      - name: Verify GNSS lifecycle and callback diagnostics contract
+        run: python3 tools/verify_gnss_lifecycle_diagnostics.py
+
       - name: JVM regression tests
         run: bash tools/run_jvm_tests.sh
 

@@ -17,12 +17,17 @@ public final class GnssQualityStateTest {
         ok(state.getFreshNmeaFixType(6_000L, 5_000L) == 3, "type GSA 3D frais");
         ok(state.getFreshNmeaFixType(6_001L, 5_000L) == 0, "type GSA périmé devient inconnu");
 
-        state.setGgaHdop(0.9, 2_000L);
-        near(0.9, state.getFreshGgaHdop(7_000L, 5_000L), "HDOP GGA disponible indépendamment du GSA");
-        ok(Double.isNaN(state.getFreshGgaHdop(7_001L, 5_000L)), "HDOP GGA expire indépendamment");
-        state.setFixQuality("RTK fixé", 3_000L);
-        ok("RTK fixé".equals(state.getFreshFixQuality(8_000L, 5_000L)), "qualité GGA fraîche");
-        ok(state.getFreshFixQuality(8_001L, 5_000L) == null, "qualité GGA périmée masquée");
+        state.setGgaSnapshot(4, "RTK fixé", 12, 0.9, 2_000L);
+        TrackingState.GgaSnapshot gga = state.snapshotGga();
+        near(0.9, gga.freshHdop(7_000L, 5_000L),
+                "HDOP GGA disponible indépendamment du GSA");
+        ok("RTK fixé".equals(gga.freshQualityLabel(7_000L, 5_000L)),
+                "qualité GGA provient de la même phrase que son HDOP");
+        ok(gga.satellitesReported == 12 && gga.elapsedMs == 2_000L,
+                "nombre annoncé par GGA et timestamp partagent le même snapshot");
+        ok(Double.isNaN(gga.freshHdop(7_001L, 5_000L)), "HDOP GGA expire indépendamment");
+        ok(gga.freshQualityLabel(7_001L, 5_000L) == null,
+                "qualité GGA périmée masquée au même instant que le HDOP");
 
         section("VITESSE NMEA ET HEURE GNSS — FRAÎCHEUR");
         state.setNmeaSpeed("12,3 km/h", 4_000L);

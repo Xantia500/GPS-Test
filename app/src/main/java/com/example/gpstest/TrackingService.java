@@ -116,12 +116,15 @@ public class TrackingService extends Service {
     // L'abonnement et le fichier appartiennent au service, jamais à l'Activity.
     // Il est activé uniquement sur demande explicite pour limiter le coût radio.
     private GnssMeasurementsEvent.Callback measurementsCallback;
-    private boolean rawMeasurementsSubscribed = false;
+    /** Wrapper enregistré par Android ; sa génération invalide les événements tardifs. */
+    private volatile GnssMeasurementsEvent.Callback registeredMeasurementsCallback;
+    private final CallbackGenerationGate measurementCallbackGeneration = new CallbackGenerationGate();
+    private volatile boolean rawMeasurementsSubscribed = false;
     private volatile boolean rawMeasurementsLogRequested = false;
     private boolean rawMeasurementsSupportKnown = false;
     private boolean rawMeasurementsSupported = false;
     private volatile long lastRawMeasurementsElapsedMs = 0L;
-    private long nextRawMeasurementsRetryElapsedMs = 0L;
+    private volatile long nextRawMeasurementsRetryElapsedMs = 0L;
     private static final long RAW_MEASUREMENTS_RETRY_MS = 5_000L;
     private static final long RAW_MEASUREMENTS_STALE_MS = 10_000L;
     private android.os.HandlerThread rawMeasurementsThread;
@@ -319,9 +322,6 @@ public class TrackingService extends Service {
      * au moment d'une destruction non volontaire.
      */
     private volatile boolean serviceDestroyedWhileRecording = false;
-
-    /** Instant (monotone) de réception du dernier GnssStatus, 0 si jamais. */
-    private volatile long gnssStatusElapsedMs = 0L;
 
     /**
      * Age maximal d'un GnssStatus pour servir de source au nombre de
@@ -543,11 +543,13 @@ public class TrackingService extends Service {
      * garantissait que l'état « suspendu » et l'état « abonné » restent
      * cohérents. Un drapeau explicite les rend vérifiables.
      */
-    private boolean subscribed = false;
-    private boolean locationSubscribed = false;
-    private boolean gnssStatusSubscribed = false;
-    private boolean nmeaSubscribed = false;
-    private long nextSubscriptionRetryElapsedMs = 0L;
+    private volatile boolean subscribed = false;
+    private volatile boolean locationSubscribed = false;
+    private volatile boolean gnssStatusSubscribed = false;
+    private volatile boolean nmeaSubscribed = false;
+    private volatile long nextSubscriptionRetryElapsedMs = 0L;
+    private volatile int subscriptionAttemptCount = 0;
+    private volatile long lastSubscriptionAttemptElapsedMs = 0L;
     private static final long SUBSCRIPTION_RETRY_MS = 5_000L;
     /** Depuis quand l'abonnement de localisation courant est installé. */
     private volatile long locationSubscriptionSinceElapsedMs = 0L;
@@ -983,6 +985,7 @@ public class TrackingService extends Service {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
         String text;
+        TrackingState.SatelliteSnapshot satellites = state.snapshotSatelliteStatus();
         if (state.isSuspended()) {
             // On ne ment pas à l'utilisateur : s'il a choisi l'économie
             // batterie et que l'écran est éteint, la notification dit
@@ -990,9 +993,9 @@ public class TrackingService extends Service {
             text = getString(R.string.notif_paused);
         } else if (state.getTrackPoints() > 0) {
             text = String.format(Locale.FRANCE, "Enregistrement · %d points · %d satellites",
-                    state.getTrackPoints(), state.getSatellitesUsed());
+                    state.getTrackPoints(), satellites.used);
         } else {
-            text = String.format(Locale.FRANCE, "Suivi · %d satellites", state.getSatellitesUsed());
+            text = String.format(Locale.FRANCE, "Suivi · %d satellites", satellites.used);
         }
 
         NotificationCompat.Builder b = new NotificationCompat.Builder(this, CHANNEL_ID)
@@ -1120,7 +1123,8 @@ public class TrackingService extends Service {
 
     /** Tout ce qui, s'il change, doit provoquer une mise à jour visible. */
     private String notificationSignature() {
-        return state.isSuspended() + "|" + state.getTrackPoints() + "|" + state.getSatellitesUsed();
+        TrackingState.SatelliteSnapshot satellites = state.snapshotSatelliteStatus();
+        return state.isSuspended() + "|" + state.getTrackPoints() + "|" + satellites.used;
     }
 
     /**
@@ -1234,7 +1238,6 @@ public class TrackingService extends Service {
         minDistanceM = modeEff.distanceM;
         minTimeMs = modeEff.timeMs;
         lastPeriodicGpxFlushElapsedMs = android.os.SystemClock.elapsedRealtime();
-        gnssStatusElapsedMs = 0L;   // pas de statut herite d'une session passee
         if (voice == null) voice = new VoiceAlert(this);
 
         locationIntervalMs = Prefs.readGnssIntervalMs(this);
@@ -1261,17 +1264,32 @@ public class TrackingService extends Service {
      * suspendre (écran éteint en mode économie) puis de reprendre sans
      * perdre la session ni le fichier.
      */
-    @SuppressLint("MissingPermission")
     private void subscribeSensors() {
-        if (!running) return;
+        // Le même verrou sérialise les transitions et les callbacks déjà
+        // entrés dans le pipeline : aucun enregistrement ne peut se croiser
+        // avec une suspension, une reprise ou la destruction du service.
+        synchronized (gnssProcessingLock) {
+            subscribeSensorsLocked();
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private void subscribeSensorsLocked() {
+        // Une tentative arrivée en retard après une suspension ou pendant la
+        // destruction ne doit jamais recréer un abonnement.
+        if (!running || serviceDestroying || state.isSuspended()) return;
+        subscriptionAttemptCount++;
+        lastSubscriptionAttemptElapsedMs = android.os.SystemClock.elapsedRealtime();
         if (locationManager == null) {
             locationSubscribed = false;
             gnssStatusSubscribed = false;
             nmeaSubscribed = false;
             subscribed = false;
+            locationSubscriptionSinceElapsedMs = 0L;
             nextSubscriptionRetryElapsedMs = android.os.SystemClock.elapsedRealtime()
                     + SUBSCRIPTION_RETRY_MS;
             state.setTrackingNotice("Abonnements GNSS : service de localisation indisponible ; nouvelle tentative.");
+            publishGnssSubscriptionSnapshot();
             state.notifyChanged();
             return;
         }
@@ -1328,6 +1346,7 @@ public class TrackingService extends Service {
                 try { locationManager.removeUpdates(callback); } catch (Exception ignored) { }
                 registeredLocationListener = null;
                 locationSubscribed = false;
+                locationSubscriptionSinceElapsedMs = 0L;
                 state.setTrackingNotice("Abonnement position refusé : " + e.getClass().getSimpleName());
             }
         }
@@ -1394,25 +1413,31 @@ public class TrackingService extends Service {
                 if (generation == gnssSubscriptionGeneration.get()
                         && running && !serviceDestroying && !state.isSuspended()) {
                     gnssCallbacksEnabled = true;
+                    publishGnssSubscriptionSnapshot();
                 }
             })) {
                 state.setTrackingNotice("File GNSS indisponible : callbacks non activés.");
             }
         }
         subscribeRawMeasurementsIfNeeded();
+        publishGnssSubscriptionSnapshot();
         state.notifyChanged();
     }
 
-    /** Désabonnement des capteurs, sans toucher à la session ni au fichier. */
+    /** Désabonnement sérialisé des capteurs, sans toucher à la session ni au fichier. */
     private void unsubscribeSensors() {
-        unregisterRawMeasurementsCallback();
         synchronized (gnssProcessingLock) {
-            gnssCallbacksEnabled = false;
-            gnssSubscriptionGeneration.incrementAndGet();
-            locationCallbackGeneration.invalidate();
-            statusCallbackGeneration.invalidate();
-            nmeaCallbackGeneration.invalidate();
+            unsubscribeSensorsLocked();
         }
+    }
+
+    private void unsubscribeSensorsLocked() {
+        unregisterRawMeasurementsCallback();
+        gnssCallbacksEnabled = false;
+        gnssSubscriptionGeneration.incrementAndGet();
+        locationCallbackGeneration.invalidate();
+        statusCallbackGeneration.invalidate();
+        nmeaCallbackGeneration.invalidate();
         if (locationManager == null) {
             locationSubscribed = false;
             locationSubscriptionSinceElapsedMs = 0L;
@@ -1424,6 +1449,7 @@ public class TrackingService extends Service {
             registeredNmeaListener = null;
             subscribed = false;
             nextSubscriptionRetryElapsedMs = 0L;
+            publishGnssSubscriptionSnapshot();
             return;
         }
         if (registeredLocationListener != null) {
@@ -1445,6 +1471,16 @@ public class TrackingService extends Service {
         nmeaSubscribed = false;
         subscribed = false;
         nextSubscriptionRetryElapsedMs = 0L;
+        publishGnssSubscriptionSnapshot();
+    }
+
+    private void publishGnssSubscriptionSnapshot() {
+        state.setGnssSubscriptionSnapshot(gnssSubscriptionGeneration.get(),
+                locationSubscribed, gnssStatusSubscribed, nmeaSubscribed,
+                rawMeasurementsSubscribed, gnssCallbacksEnabled, state.isSuspended(),
+                subscriptionAttemptCount, lastSubscriptionAttemptElapsedMs,
+                nextSubscriptionRetryElapsedMs, locationIntervalMs,
+                locationSubscriptionSinceElapsedMs, nextRawMeasurementsRetryElapsedMs);
     }
 
     // ==================================================================
@@ -1495,6 +1531,10 @@ public class TrackingService extends Service {
         //    entré dans le pipeline. Aucun point ne peut être ajouté après
         //    la fermeture du segment courant.
         synchronized (gnssProcessingLock) {
+            // Fermer d'abord la porte logique : un changement de cadence ou
+            // un retry concurrent ne doit pas se réabonner dans l'intervalle
+            // entre la désinscription et la publication de l'état suspendu.
+            state.setSuspended(true);
             if (state.isRecording()) closeRecordingSegment();
             unsubscribeSensors();
         }
@@ -1519,7 +1559,7 @@ public class TrackingService extends Service {
             sampler.breakSegment();
         }
 
-        state.setSuspended(true);
+        publishGnssSubscriptionSnapshot();
         state.markFixUnavailable(true);
         state.setSignalOk(false);
         // Sans fix, la vue doit l'afficher : sinon la dernière position
@@ -1548,6 +1588,7 @@ public class TrackingService extends Service {
             fixTracker.forceLoss();
             lossPolicy.reset();
             state.setSuspended(false);
+            publishGnssSubscriptionSnapshot();
             if (state.isRecording() && activeSegment == null
                     && !openRecordingSegment(state.getTrackCounterEpoch())) {
                 state.setRecording(false);
@@ -2655,22 +2696,23 @@ public class TrackingService extends Service {
                 // auditer : on ne saurait plus ce qui déclenche quoi.
                 if (Prefs.KEY_GNSS_INTERVAL_MS.equals(key)) {
                     locationIntervalMs = Prefs.readGnssIntervalMs(TrackingService.this);
-                    if (running && !state.isSuspended() && locationSubscribed) {
-                        // Invalider d'abord l'ancien callback sous le même verrou
-                        // que son dispatch. Les callbacks position déjà en file
-                        // deviennent inoffensifs ; Status/NMEA et le CSV brut
-                        // restent abonnés sans interruption.
-                        LocationListener oldCallback = registeredLocationListener;
-                        synchronized (gnssProcessingLock) {
+                    synchronized (gnssProcessingLock) {
+                        if (running && !serviceDestroying && !state.isSuspended()
+                                && locationSubscribed) {
+                            // Invalider, désinscrire et remplacer sous le même
+                            // verrou. Une suspension ne peut plus s'intercaler
+                            // entre l'invalidation et le nouvel abonnement.
+                            LocationListener oldCallback = registeredLocationListener;
                             locationCallbackGeneration.invalidate();
+                            registeredLocationListener = null;
+                            locationSubscribed = false;
+                            locationSubscriptionSinceElapsedMs = 0L;
+                            if (oldCallback != null && locationManager != null) {
+                                try { locationManager.removeUpdates(oldCallback); }
+                                catch (RuntimeException ignored) { }
+                            }
+                            subscribeSensorsLocked();
                         }
-                        registeredLocationListener = null;
-                        locationSubscribed = false;
-                        if (oldCallback != null) {
-                            try { locationManager.removeUpdates(oldCallback); }
-                            catch (Exception ignored) { }
-                        }
-                        subscribeSensors();
                     }
                     return;
                 }
@@ -3018,8 +3060,21 @@ public class TrackingService extends Service {
         state.notifyChanged();
     }
 
-    @SuppressLint("MissingPermission")
     private void subscribeRawMeasurementsIfNeeded() {
+        synchronized (gnssProcessingLock) {
+            try {
+                subscribeRawMeasurementsIfNeededLocked();
+            } finally {
+                // Publier après les décisions de retry, y compris les retours
+                // anticipés : l'écran Expert ne doit pas montrer un échéancier
+                // déjà dépassé ou un état antérieur à l'échec courant.
+                publishGnssSubscriptionSnapshot();
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private void subscribeRawMeasurementsIfNeededLocked() {
         boolean previewRequested = state.isExpertPageVisible();
         if ((!rawMeasurementsLogRequested && !previewRequested) || !running || state.isSuspended()
                 || rawMeasurementsSubscribed) return;
@@ -3084,6 +3139,7 @@ public class TrackingService extends Service {
                 stopRawMeasurementsLogging("Mesures brutes non supportées", "Chipset sans support GnssMeasurementsEvent");
             } else {
                 state.setRawMeasurementsSubscribed(false);
+                publishGnssSubscriptionSnapshot();
                 state.notifyChanged();
             }
             return;
@@ -3103,6 +3159,7 @@ public class TrackingService extends Service {
                         + RAW_MEASUREMENTS_RETRY_MS;
                 state.setRawCsvStatus("Impossible de démarrer le thread des mesures : "
                         + error.getClass().getSimpleName());
+                publishGnssSubscriptionSnapshot();
                 state.notifyChanged();
                 return;
             }
@@ -3115,6 +3172,7 @@ public class TrackingService extends Service {
                 stopRawMeasurementsLogging("Callback GNSS brut indisponible", "Callback non initialisé");
             } else {
                 state.setRawMeasurementsSubscribed(false);
+                publishGnssSubscriptionSnapshot();
                 state.notifyChanged();
             }
             return;
@@ -3125,6 +3183,8 @@ public class TrackingService extends Service {
                 throw new java.util.concurrent.RejectedExecutionException("GNSS callback thread arrêté");
             }
         };
+        final GnssMeasurementsEvent.Callback callback = createRegisteredMeasurementsCallback();
+        registeredMeasurementsCallback = callback;
         try {
             boolean registered;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -3140,15 +3200,20 @@ public class TrackingService extends Service {
                                 .setFullTracking(Prefs.readRawFullTracking(this))
                                 .build();
                 registered = locationManager.registerGnssMeasurementsCallback(
-                        request, callbackExecutor, measurementsCallback);
+                        request, callbackExecutor, callback);
             } else {
                 // Android 7 à 11 : compat pour éviter le défaut de livraison
                 // de callback sur certains appareils Android 11 pré-QPR1.
                 registered = LocationManagerCompat.registerGnssMeasurementsCallback(
-                        locationManager, callbackExecutor, measurementsCallback);
+                        locationManager, callbackExecutor, callback);
             }
             rawMeasurementsSubscribed = registered;
+            if (!registered) {
+                measurementCallbackGeneration.invalidate();
+                registeredMeasurementsCallback = null;
+            }
             state.setRawMeasurementsSubscribed(registered);
+            publishGnssSubscriptionSnapshot();
             if (registered) {
                 lastRawMeasurementsElapsedMs = android.os.SystemClock.elapsedRealtime();
                 nextRawMeasurementsRetryElapsedMs = 0L;
@@ -3161,8 +3226,11 @@ public class TrackingService extends Service {
                 state.setRawCsvStatus("Abonnement GNSS brut refusé ; nouvel essai dans 5 s.");
             }
         } catch (SecurityException error) {
+            measurementCallbackGeneration.invalidate();
+            registeredMeasurementsCallback = null;
             rawMeasurementsSubscribed = false;
             state.setRawMeasurementsSubscribed(false);
+            publishGnssSubscriptionSnapshot();
             nextRawMeasurementsRetryElapsedMs = Long.MAX_VALUE;
             if (rawMeasurementsLogRequested) {
                 stopRawMeasurementsLogging("Permission de localisation retirée", error.getClass().getSimpleName());
@@ -3172,8 +3240,11 @@ public class TrackingService extends Service {
             state.notifyChanged();
             return;
         } catch (IllegalArgumentException | UnsupportedOperationException error) {
+            measurementCallbackGeneration.invalidate();
+            registeredMeasurementsCallback = null;
             rawMeasurementsSubscribed = false;
             state.setRawMeasurementsSubscribed(false);
+            publishGnssSubscriptionSnapshot();
             nextRawMeasurementsRetryElapsedMs = Long.MAX_VALUE;
             if (rawMeasurementsLogRequested) {
                 stopRawMeasurementsLogging("Mesures brutes indisponibles sur cet appareil",
@@ -3186,8 +3257,11 @@ public class TrackingService extends Service {
         } catch (IllegalStateException error) {
             // Fournisseur temporairement dans un état non disponible : on
             // garde le fichier ouvert et on réessaie sans boucle serrée.
+            measurementCallbackGeneration.invalidate();
+            registeredMeasurementsCallback = null;
             rawMeasurementsSubscribed = false;
             state.setRawMeasurementsSubscribed(false);
+            publishGnssSubscriptionSnapshot();
             nextRawMeasurementsRetryElapsedMs = android.os.SystemClock.elapsedRealtime()
                     + RAW_MEASUREMENTS_RETRY_MS;
             state.setRawCsvStatus("Abonnement GNSS brut temporairement indisponible ; nouvel essai dans 5 s.");
@@ -3196,21 +3270,61 @@ public class TrackingService extends Service {
     }
 
     private void unregisterRawMeasurementsCallback() {
-        if (rawMeasurementsSubscribed && locationManager != null && measurementsCallback != null) {
-            try { LocationManagerCompat.unregisterGnssMeasurementsCallback(locationManager, measurementsCallback); }
-            catch (RuntimeException ignored) { }
-        }
-        rawMeasurementsSubscribed = false;
-        nextRawMeasurementsRetryElapsedMs = 0L;
-        state.setRawMeasurementsSubscribed(false);
-        if (!rawMeasurementsLogRequested && !state.isExpertPageVisible()
-                && rawMeasurementsThread != null) {
-            rawMeasurementsThread.quitSafely();
-            rawMeasurementsThread = null;
-            rawMeasurementsHandler = null;
+        synchronized (gnssProcessingLock) {
+            // Invalider avant l'appel Android : les événements déjà placés
+            // dans l'Executor dédié ne pourront plus rejoindre une session
+            // ou un aperçu ouvert après ce désabonnement.
+            measurementCallbackGeneration.invalidate();
+            GnssMeasurementsEvent.Callback callback = registeredMeasurementsCallback;
+            registeredMeasurementsCallback = null;
+            if (rawMeasurementsSubscribed && locationManager != null && callback != null) {
+                try { LocationManagerCompat.unregisterGnssMeasurementsCallback(locationManager, callback); }
+                catch (RuntimeException ignored) { }
+            }
+            rawMeasurementsSubscribed = false;
+            nextRawMeasurementsRetryElapsedMs = 0L;
+            state.setRawMeasurementsSubscribed(false);
+            publishGnssSubscriptionSnapshot();
+            if (!rawMeasurementsLogRequested && !state.isExpertPageVisible()
+                    && rawMeasurementsThread != null) {
+                rawMeasurementsThread.quitSafely();
+                rawMeasurementsThread = null;
+                rawMeasurementsHandler = null;
+            }
         }
     }
 
+
+    /** Fabrique un callback de mesures lié à sa génération d'abonnement. */
+    private GnssMeasurementsEvent.Callback createRegisteredMeasurementsCallback() {
+        final long generation = measurementCallbackGeneration.snapshot();
+        return new GnssMeasurementsEvent.Callback() {
+            @Override
+            public void onGnssMeasurementsReceived(@NonNull GnssMeasurementsEvent event) {
+                if (!measurementCallbackGeneration.isCurrent(generation)
+                        || !running || serviceDestroying || state.isSuspended()) return;
+                GnssMeasurementsEvent.Callback delegate = measurementsCallback;
+                if (delegate == null || !measurementCallbackGeneration.isCurrent(generation)) return;
+                final long startedNanos = android.os.SystemClock.elapsedRealtimeNanos();
+                try {
+                    delegate.onGnssMeasurementsReceived(event);
+                } catch (RuntimeException error) {
+                    // Un fournisseur OEM peut livrer un événement incomplet.
+                    // Une donnée brute défectueuse ne doit pas tuer le thread
+                    // dédié ni interrompre le suivi de position.
+                    android.util.Log.w("TrackingService",
+                            "Événement de mesures GNSS ignoré après erreur de traitement", error);
+                    state.setRawCsvStatus("Un événement de mesures GNSS a été ignoré après une erreur de traitement.");
+                    state.setRawCsvError(error.getClass().getSimpleName());
+                    state.notifyChanged();
+                } finally {
+                    state.recordMeasurementProcessingDuration(Math.max(0L,
+                            android.os.SystemClock.elapsedRealtimeNanos() - startedNanos));
+                    notifyTrackingStateChanged();
+                }
+            }
+        };
+    }
 
     /** Fabrique un callback LocationListener lié à sa génération d'abonnement. */
     private LocationListener createRegisteredLocationListener() {
@@ -3222,9 +3336,20 @@ public class TrackingService extends Service {
 
             @Override
             public void onLocationChanged(@NonNull Location location) {
-                synchronized (gnssProcessingLock) {
-                    if (current() && locationListener != null) {
-                        locationListener.onLocationChanged(location);
+                final long startedNanos = android.os.SystemClock.elapsedRealtimeNanos();
+                boolean dispatched = false;
+                try {
+                    synchronized (gnssProcessingLock) {
+                        if (current() && locationListener != null) {
+                            dispatched = true;
+                            locationListener.onLocationChanged(location);
+                        }
+                    }
+                } finally {
+                    if (dispatched) {
+                        state.recordLocationProcessingDuration(Math.max(0L,
+                                android.os.SystemClock.elapsedRealtimeNanos() - startedNanos));
+                        notifyTrackingStateChanged();
                     }
                 }
             }
@@ -3232,10 +3357,21 @@ public class TrackingService extends Service {
             @Override
             public void onLocationChanged(@NonNull List<Location> locations) {
                 if (locations == null || locations.isEmpty()) return;
-                synchronized (gnssProcessingLock) {
-                    if (!current() || locationListener == null) return;
-                    for (Location location : locations) {
-                        if (location != null) locationListener.onLocationChanged(location);
+                final long startedNanos = android.os.SystemClock.elapsedRealtimeNanos();
+                boolean dispatched = false;
+                try {
+                    synchronized (gnssProcessingLock) {
+                        if (!current() || locationListener == null) return;
+                        dispatched = true;
+                        for (Location location : locations) {
+                            if (location != null) locationListener.onLocationChanged(location);
+                        }
+                    }
+                } finally {
+                    if (dispatched) {
+                        state.recordLocationProcessingDuration(Math.max(0L,
+                                android.os.SystemClock.elapsedRealtimeNanos() - startedNanos));
+                        notifyTrackingStateChanged();
                     }
                 }
             }
@@ -3281,9 +3417,20 @@ public class TrackingService extends Service {
 
             @Override
             public void onSatelliteStatusChanged(@NonNull GnssStatus status) {
-                synchronized (gnssProcessingLock) {
-                    if (current() && gnssCallback != null) {
-                        gnssCallback.onSatelliteStatusChanged(status);
+                final long startedNanos = android.os.SystemClock.elapsedRealtimeNanos();
+                boolean dispatched = false;
+                try {
+                    synchronized (gnssProcessingLock) {
+                        if (current() && gnssCallback != null) {
+                            dispatched = true;
+                            gnssCallback.onSatelliteStatusChanged(status);
+                        }
+                    }
+                } finally {
+                    if (dispatched) {
+                        state.recordSatelliteProcessingDuration(Math.max(0L,
+                                android.os.SystemClock.elapsedRealtimeNanos() - startedNanos));
+                        notifyTrackingStateChanged();
                     }
                 }
             }
@@ -3315,9 +3462,20 @@ public class TrackingService extends Service {
     private OnNmeaMessageListener createRegisteredNmeaListener() {
         final long generation = nmeaCallbackGeneration.snapshot();
         return (message, timestamp) -> {
-            synchronized (gnssProcessingLock) {
-                if (nmeaCallbackGeneration.isCurrent(generation) && nmeaListener != null) {
-                    nmeaListener.onNmeaMessage(message, timestamp);
+            final long startedNanos = android.os.SystemClock.elapsedRealtimeNanos();
+            boolean dispatched = false;
+            try {
+                synchronized (gnssProcessingLock) {
+                    if (nmeaCallbackGeneration.isCurrent(generation) && nmeaListener != null) {
+                        dispatched = true;
+                        nmeaListener.onNmeaMessage(message, timestamp);
+                    }
+                }
+            } finally {
+                if (dispatched) {
+                    state.recordNmeaProcessingDuration(Math.max(0L,
+                            android.os.SystemClock.elapsedRealtimeNanos() - startedNanos));
+                    notifyTrackingStateChanged();
                 }
             }
         };
@@ -3374,7 +3532,12 @@ public class TrackingService extends Service {
                 final long fixElapsedNanos = location.getElapsedRealtimeNanos();
                 final long fixElapsed = fixElapsedNanos > 0L
                         ? fixElapsedNanos / 1_000_000L : nowElapsed;
+                final long fixAgeAtDeliveryMs = fixElapsedNanos > 0L && nowElapsed >= fixElapsed
+                        ? nowElapsed - fixElapsed : -1L;
                 lastLocationCallbackElapsedMs = nowElapsed;
+                state.recordLocationCallback(nowElapsed, fixAgeAtDeliveryMs);
+                final TrackingState.SatelliteSnapshot satelliteStatus =
+                        state.snapshotSatelliteStatus();
                 final long nowWall = System.currentTimeMillis();
                 String trackingNotice = state.getTrackingNotice();
                 if (trackingNotice != null && trackingNotice.startsWith("Position GNSS :")) {
@@ -3398,13 +3561,12 @@ public class TrackingService extends Service {
                 // donc être en retard d'un cycle (1 s). C'est acceptable : un
                 // satellite ne disparaît pas d'une solution en une seconde.
                 // ... et seulement s'il est FRAIS (fenêtre dépendante de la cadence demandée).
-                long statusAge = gnssStatusElapsedMs <= 0 ? Long.MAX_VALUE
-                        : nowElapsed - gnssStatusElapsedMs;
                 long statusFreshnessMs = gnssStatusMaxAgeMs();
-                int satsUsed = (statusAge <= statusFreshnessMs)
-                        ? state.getSatellitesUsed() : 0;
-                int activeConstellations = (statusAge <= statusFreshnessMs)
-                        ? state.getActiveConstellations() : 0;
+                boolean satelliteStatusFresh = satelliteStatus.isFresh(
+                        nowElapsed, statusFreshnessMs);
+                int satsUsed = satelliteStatusFresh ? satelliteStatus.used : 0;
+                int activeConstellations = satelliteStatusFresh
+                        ? satelliteStatus.activeConstellations : 0;
 
                 // Location.hasAltitude() signifie seulement que le champ est
                 // présent ; ce n'est pas une déclaration formelle 2D/3D.
@@ -3669,7 +3831,8 @@ public class TrackingService extends Service {
                 // livré avant ou après. On retient le moment où on l'a reçu,
                 // pour pouvoir dire honnêtement « ce chiffre a N secondes »
                 // au lieu de faire semblant qu'il est instantané.
-                gnssStatusElapsedMs = android.os.SystemClock.elapsedRealtime();
+                final long statusElapsedMs = android.os.SystemClock.elapsedRealtime();
+                state.recordSatelliteCallback(statusElapsedMs);
 
                 List<SatInfo> list = new ArrayList<>();
                 int used = 0;
@@ -3713,15 +3876,13 @@ public class TrackingService extends Service {
                             cn0, u, carrier));
                 }
 
-                state.replaceSatellites(list);
-                state.setSatellitesSeen(status.getSatelliteCount());
-                state.setSatellitesUsed(used);
-                state.setActiveConstellations(
-                        Integer.bitCount(constellationMask));
-                state.setMaxCn0(best);
-                state.setBandCounters(BandSupport.bandCounters(list));
-
                 int seen = status.getSatelliteCount();
+                state.publishSatelliteStatus(list, seen, used,
+                        Integer.bitCount(constellationMask), best,
+                        BandSupport.bandCounters(list), DopCalculator.compute(list),
+                        statusElapsedMs);
+
+                
                 if (seen > state.getMaxSatellitesSeen()) state.setMaxSatellitesSeen(seen);
                 if (best > state.getMaxCn0Seen()) state.setMaxCn0Seen(best);
                 // API 34+: capacités officielles du chipset (pas seulement
@@ -3729,7 +3890,6 @@ public class TrackingService extends Service {
                 // peut conclure qu'à partir des fréquences observées.
                 refreshBandSupport(list);
 
-                state.setCalcDop(DopCalculator.compute(list), android.os.SystemClock.elapsedRealtime());
                 notifyTrackingStateChanged();
                 maybeUpdateNotification();
                 }
@@ -3742,6 +3902,13 @@ public class TrackingService extends Service {
                 if (!running || serviceDestroying || state.isSuspended()
                         || (!rawMeasurementsLogRequested && !state.isExpertPageVisible())) return;
                 final long utcMillis = System.currentTimeMillis();
+                final long callbackElapsedMs = android.os.SystemClock.elapsedRealtime();
+                state.recordMeasurementCallback(callbackElapsedMs);
+                // Un événement commencé avant l'arrêt d'un CSV ne doit pas
+                // être injecté dans un éventuel journal ouvert ensuite.
+                final RawMeasurementsCsvLogger eventLogger = rawCsvLogger;
+                final long eventLoggerGeneration = eventLogger != null
+                        ? eventLogger.snapshot().generation : -1L;
                 final long callbackElapsedNanos = android.os.SystemClock.elapsedRealtimeNanos();
                 final android.location.GnssClock clock = event.getClock();
                 final List<android.location.GnssAutomaticGainControl> eventAgcs = new ArrayList<>();
@@ -3894,11 +4061,12 @@ public class TrackingService extends Service {
                     }
                 }
 
-                RawMeasurementsCsvLogger currentLogger = rawCsvLogger;
-                if (rawMeasurementsLogRequested && currentLogger != null && currentLogger.isReady()) {
-                    currentLogger.enqueueEvent(rows);
+                if (rawMeasurementsLogRequested && eventLogger != null
+                        && rawCsvLogger == eventLogger && eventLogger.isReady()
+                        && eventLogger.snapshot().generation == eventLoggerGeneration) {
+                    eventLogger.enqueueEvent(rows);
                 }
-                lastRawMeasurementsElapsedMs = android.os.SystemClock.elapsedRealtime();
+                lastRawMeasurementsElapsedMs = callbackElapsedMs;
                 final String previewText = preview.toString();
                 final int measurementCount = event.getMeasurements().size();
                 final int agcCount = eventAgcs.size();
@@ -3930,6 +4098,10 @@ public class TrackingService extends Service {
                 if (!running || serviceDestroying || !gnssCallbacksEnabled || state.isSuspended()) return;
                 synchronized (gnssProcessingLock) {
                 if (!running || serviceDestroying || !gnssCallbacksEnabled || state.isSuspended()) return;
+                // Horodatage au tout début du callback : les traitements de
+                // journalisation/parsing ne doivent pas gonfler l'intervalle observé.
+                final long nmeaElapsedMs = android.os.SystemClock.elapsedRealtime();
+                state.recordNmeaCallback(nmeaElapsedMs);
                 state.appendExpertNmeaLine(message);
                 RawMeasurementsCsvLogger.Options csvOptions = activeRawCsvOptions;
                 RawMeasurementsCsvLogger csvLogger = rawCsvLogger;
@@ -3943,7 +4115,6 @@ public class TrackingService extends Service {
                                     android.os.SystemClock.elapsedRealtimeNanos(), message)));
                 }
                 String type = NmeaParser.sentenceType(message);
-                long nmeaElapsedMs = android.os.SystemClock.elapsedRealtime();
                 if ("GSA".equals(type)) {
                     NmeaParser.Gsa gsa = NmeaParser.parseGsa(message);
                     if (gsa.valid) {
@@ -3956,8 +4127,8 @@ public class TrackingService extends Service {
                 } else if ("GGA".equals(type)) {
                     NmeaParser.Gga gga = NmeaParser.parseGga(message);
                     if (gga.valid) {
-                        state.setFixQuality(gga.qualityLabel(), nmeaElapsedMs);
-                        state.setGgaHdop(gga.hdop, nmeaElapsedMs);
+                        state.setGgaSnapshot(gga.fixQuality, gga.qualityLabel(),
+                                gga.numSatellites, gga.hdop, nmeaElapsedMs);
                         if (gga.fixQuality == 0) {
                             // Une GGA valide annonce explicitement l'absence
                             // de solution : ne pas laisser une ancienne vitesse
