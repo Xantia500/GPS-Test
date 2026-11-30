@@ -270,7 +270,7 @@ public final class RecoveryManagementActivity extends AppCompatActivity {
         verifyButton.setText(R.string.retention_verify_now);
         verifyButton.setTextColor(color(R.color.gps_text_success));
         verifyButton.setTextSize(11);
-        verifyButton.setMinHeight(dp(40));
+        verifyButton.setMinHeight(dp(48));
         verifyButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
                 color(R.color.gps_bg)));
         verifyButton.setOnClickListener(view -> verifyEntry(entry, verifyButton, verificationStatus));

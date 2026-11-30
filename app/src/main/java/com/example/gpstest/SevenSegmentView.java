@@ -73,6 +73,10 @@ public class SevenSegmentView extends View {
     }
 
     private void init() {
+        setFocusable(true);
+        setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        setContentDescription(getContext().getString(
+                R.string.expert_clock_accessibility, text));
         onPaint.setStyle(Paint.Style.STROKE);
         onPaint.setStrokeCap(Paint.Cap.ROUND);
 
@@ -87,7 +91,11 @@ public class SevenSegmentView extends View {
     }
 
     public void setText(String t) {
-        this.text = t;
+        String safe = t == null ? "" : t;
+        if (safe.equals(this.text)) return;
+        this.text = safe;
+        setContentDescription(getContext().getString(
+                R.string.expert_clock_accessibility, safe));
         invalidate();
     }
 
@@ -97,13 +105,13 @@ public class SevenSegmentView extends View {
         int n = text.length();
         if (n == 0) return;
 
-        float padding = 6f;
+        float padding = dp(6f);
         float available = getWidth() - 2 * padding;
         float slot = available / n;
 
         float digitWidth = Math.min(slot * 0.62f, getHeight() * 0.55f);
-        float digitHeight = getHeight() - 2 * padding * 1.5f;
-        float stroke = Math.max(3f, digitHeight * 0.09f);
+        float digitHeight = Math.max(dp(1f), getHeight() - 2 * padding * 1.5f);
+        float stroke = Math.max(dp(2f), digitHeight * 0.09f);
 
         onPaint.setStrokeWidth(stroke);
         offPaint.setStrokeWidth(stroke);
@@ -118,6 +126,10 @@ public class SevenSegmentView extends View {
             }
             x += slot;
         }
+    }
+
+    private float dp(float value) {
+        return value * getResources().getDisplayMetrics().density;
     }
 
     private void drawDigit(Canvas canvas, float x, float y, float w, float h, int[] seg) {

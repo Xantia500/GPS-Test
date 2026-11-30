@@ -52,6 +52,15 @@ jobs:
       - name: Enforce offline map architecture
         run: python3 tools/verify_offline_map_architecture.py
 
+      - name: Verify accessible and adaptive user interfaces
+        run: python3 tools/verify_ui_accessibility.py
+
+      - name: Verify privacy-first Android backup policy
+        run: python3 tools/verify_backup_policy.py
+
+      - name: Verify cached offline-region geometry rendering
+        run: python3 tools/verify_map_region_geometry_cache.py
+
       - name: Verify asynchronous GPX open contract
         run: python3 tools/verify_gpx_async_open.py
 

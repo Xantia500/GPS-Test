@@ -5,111 +5,112 @@
     android:orientation="vertical"
     android:background="@color/gps_bg">
 
-    <!-- ============ BARRE DE STATUT ============ -->
+    <!-- État principal : libellé séparé des métriques compactes. -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:padding="10dp"
-        android:gravity="center_vertical">
+        android:orientation="vertical"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:paddingTop="4dp"
+        android:paddingBottom="4dp">
 
         <TextView
             android:id="@+id/tvStatus"
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
+            android:minHeight="32dp"
+            android:maxLines="2"
+            android:ellipsize="end"
             android:text="@string/status_waiting"
             android:textColor="@color/gps_text_success"
-            android:textSize="14sp"
+            android:textSize="15sp"
             android:textStyle="bold" />
 
-        <!--
-          BANDEAU D'ÉTAT PERMANENT (v5.10)
-
-          Quatre champs de LARGEUR MINIMALE FIXE, en texte tabulaire : sans
-          cela, la ligne se décale à chaque changement de chiffre et le
-          regard doit la rescanner à chaque seconde.
-
-          Seul l'état du fix change de couleur (vert 3D / ambre 2D / rouge
-          aucun). Une ligne multicolore est une ligne qu'on n'apprend pas.
-
-          maxLines=1 + ellipsize : sur un écran étroit, on préfère tronquer
-          proprement plutôt que casser la ligne en deux et perdre la lecture
-          d'un coup d'œil.
-        -->
         <LinearLayout
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:minHeight="32dp"
             android:orientation="horizontal"
-            android:gravity="end|center_vertical">
+            android:gravity="center_vertical">
 
             <TextView
                 android:id="@+id/tvHudClock"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:minWidth="64dp"
-                android:gravity="end"
+                android:layout_weight="1"
+                android:gravity="center"
                 android:maxLines="1"
+                android:ellipsize="end"
                 android:fontFamily="monospace"
                 android:textColor="@color/gps_text_dim"
-                android:textSize="11sp"
-                android:paddingEnd="6dp" />
+                android:textSize="12sp" />
 
             <TextView
                 android:id="@+id/tvHudFix"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:minWidth="52dp"
+                android:layout_weight="1"
                 android:gravity="center"
                 android:maxLines="1"
+                android:ellipsize="end"
                 android:fontFamily="monospace"
                 android:textColor="@color/gps_text_success"
-                android:textSize="11sp"
-                android:textStyle="bold"
-                android:paddingEnd="6dp" />
+                android:textSize="12sp"
+                android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/tvHudSats"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:minWidth="76dp"
-                android:gravity="end"
+                android:layout_weight="1.25"
+                android:gravity="center"
                 android:maxLines="1"
+                android:ellipsize="end"
                 android:fontFamily="monospace"
                 android:textColor="@color/gps_text_dim"
-                android:textSize="11sp"
-                android:paddingEnd="6dp" />
+                android:textSize="12sp" />
 
             <TextView
                 android:id="@+id/tvHudBattery"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:minWidth="44dp"
-                android:gravity="end"
+                android:layout_weight="0.8"
+                android:gravity="center"
                 android:maxLines="1"
+                android:ellipsize="end"
                 android:fontFamily="monospace"
                 android:textColor="@color/gps_text_dim"
-                android:textSize="11sp" />
+                android:textSize="12sp" />
         </LinearLayout>
 
-        <Button
-            android:id="@+id/btnToggle"
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/btn_start"
-            android:backgroundTint="@color/gps_green_dim"
-            android:textColor="@color/gps_text"
-            android:textSize="12sp" />
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
 
-        <Button
-            android:id="@+id/btnReset"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="4dp"
-            android:text="@string/btn_reset"
-            android:backgroundTint="@color/gps_card"
-            android:textColor="@color/gps_text_dim"
-            android:textSize="12sp" />
+            <Button
+                android:id="@+id/btnToggle"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:text="@string/btn_start"
+                android:backgroundTint="@color/gps_green_dim"
+                android:textColor="@color/gps_text"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btnReset"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:text="@string/btn_reset"
+                android:backgroundTint="@color/gps_card"
+                android:textColor="@color/gps_text_dim"
+                android:textSize="13sp" />
+        </LinearLayout>
     </LinearLayout>
 
     <!--
@@ -130,67 +131,79 @@
         android:textSize="12sp"
         android:visibility="gone" />
 
-    <!-- ============ BARRE D'OUTILS SECONDAIRE ============ -->
+    <!-- Navigation secondaire en deux rangées : cinq cibles tactiles larges. -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
+        android:orientation="vertical"
         android:paddingStart="10dp"
         android:paddingEnd="10dp"
         android:paddingBottom="6dp">
 
-        <Button
-            android:id="@+id/btnMap"
-            android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:layout_weight="1"
-            android:text="@string/menu_map"
-            android:textSize="11sp"
-            android:backgroundTint="@color/gps_card"
-            android:textColor="@color/gps_text_success" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <Button
+                android:id="@+id/btnMap"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:text="@string/menu_map"
+                android:textSize="12sp"
+                android:backgroundTint="@color/gps_card"
+                android:textColor="@color/gps_text_success" />
+            <Button
+                android:id="@+id/btnAgps"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:text="@string/btn_agps"
+                android:textSize="12sp"
+                android:backgroundTint="@color/gps_card"
+                android:textColor="@color/gps_text_warning" />
+            <Button
+                android:id="@+id/btnGpx"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:text="@string/btn_gpx_start"
+                android:textSize="12sp"
+                android:backgroundTint="@color/gps_card"
+                android:textColor="@color/gps_text_success" />
+        </LinearLayout>
 
-        <Button
-            android:id="@+id/btnAgps"
-            android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:layout_weight="1"
-            android:text="@string/btn_agps"
-            android:textSize="11sp"
-            android:backgroundTint="@color/gps_card"
-            android:textColor="@color/gps_text_warning" />
-
-        <Button
-            android:id="@+id/btnGpx"
-            android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:layout_weight="1"
-            android:layout_marginStart="4dp"
-            android:text="@string/btn_gpx_start"
-            android:textSize="11sp"
-            android:backgroundTint="@color/gps_card"
-            android:textColor="@color/gps_text_success" />
-
-        <Button
-            android:id="@+id/btnSettings"
-            android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:layout_weight="1"
-            android:layout_marginStart="4dp"
-            android:text="@string/btn_settings"
-            android:textSize="11sp"
-            android:backgroundTint="@color/gps_card"
-            android:textColor="@color/gps_text_dim" />
-
-        <Button
-            android:id="@+id/btnExpert"
-            android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:layout_weight="1"
-            android:layout_marginStart="4dp"
-            android:text="@string/btn_expert"
-            android:textSize="11sp"
-            android:backgroundTint="@color/gps_card"
-            android:textColor="@color/gps_text_error" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:orientation="horizontal">
+            <Button
+                android:id="@+id/btnSettings"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:text="@string/btn_settings"
+                android:textSize="12sp"
+                android:backgroundTint="@color/gps_card"
+                android:textColor="@color/gps_text_dim" />
+            <Button
+                android:id="@+id/btnExpert"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:text="@string/btn_expert"
+                android:textSize="12sp"
+                android:backgroundTint="@color/gps_card"
+                android:textColor="@color/gps_text_error" />
+            <Space
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1" />
+        </LinearLayout>
     </LinearLayout>
 
     <!-- Reprise explicite des récupérations/publications SAF restées en attente. -->
@@ -219,12 +232,13 @@
         <Button
             android:id="@+id/btnRetryRecovery"
             android:layout_width="wrap_content"
-            android:layout_height="38dp"
+            android:layout_height="48dp"
             android:minWidth="92dp"
             android:text="@string/btn_gpx_recovery_retry"
             android:textSize="11sp"
             android:backgroundTint="@color/gps_card"
-            android:textColor="@color/gps_text_success" />
+            android:textColor="@color/gps_text_success" android:minHeight="48dp"
+    />
     </LinearLayout>
 
     <ScrollView
@@ -245,17 +259,9 @@
             <TextView style="@style/SectionTitle" android:text="@string/section_position" />
 
             <!--
-              GROUPE GRISABLE.
-
-              Tout ce bloc passe à 35 % d'opacité quand le signal n'est plus
-              valide : position, vitesse, cap, précision, distance. L'objectif
-              est qu'un coup d'œil suffise — l'utilisateur ne doit JAMAIS
-              pouvoir lire une position comme « actuelle » alors qu'elle date
-              de trois minutes.
-
-              Pourquoi regrouper au lieu de vider chaque champ : la dernière
-              valeur connue reste lisible à contraste normal. Son statut non
-              actuel est communiqué dans tvSignalNote, avec un âge monotone.
+              Les valeurs restent lisibles même après une perte de fix.
+              tvSignalNote indique explicitement si la position est historique,
+              son âge monotone et si un point GPX est actuellement accepté.
             -->
             <LinearLayout
                 android:id="@+id/grpPosition"
@@ -290,8 +296,9 @@
             <Spinner
                 android:id="@+id/spDatum"
                 android:layout_width="match_parent"
-                android:layout_height="40dp"
-                android:backgroundTint="@color/gps_green_dim" />
+                android:layout_height="48dp"
+                android:backgroundTint="@color/gps_green_dim" android:minHeight="48dp"
+    />
 
             <LinearLayout style="@style/Row">
                 <TextView style="@style/Label" android:text="@string/label_datum_pos" />
@@ -346,9 +353,10 @@
             <Spinner
                 android:id="@+id/spSatFilter"
                 android:layout_width="match_parent"
-                android:layout_height="38dp"
+                android:layout_height="48dp"
                 android:layout_marginTop="6dp"
-                android:backgroundTint="@color/gps_green_dim" />
+                android:backgroundTint="@color/gps_green_dim" android:minHeight="48dp"
+    />
 
             <LinearLayout style="@style/Row">
                 <TextView style="@style/Label" android:text="@string/label_fix_quality" />

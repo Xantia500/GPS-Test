@@ -34,35 +34,38 @@
         <Button
             android:id="@+id/btnOfflineBack"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
+            android:layout_height="48dp"
             android:minWidth="64dp"
             android:text="Retour"
             android:textSize="12sp"
             android:backgroundTint="@color/gps_card"
-            android:textColor="@color/gps_text" />
+            android:textColor="@color/gps_text" android:minHeight="48dp"
+    />
 
         <Button
             android:id="@+id/btnOfflineUp"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
+            android:layout_height="48dp"
             android:layout_marginStart="6dp"
             android:minWidth="64dp"
             android:text="↑ Dossier parent"
             android:textSize="11sp"
             android:backgroundTint="@color/gps_card"
             android:textColor="@color/gps_text"
-            android:visibility="gone" />
+            android:visibility="gone" android:minHeight="48dp"
+    />
 
         <Button
             android:id="@+id/btnOfflineRefresh"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
+            android:layout_height="48dp"
             android:layout_marginStart="6dp"
             android:minWidth="64dp"
             android:text="Actualiser"
             android:textSize="11sp"
             android:backgroundTint="@color/gps_green_dim"
-            android:textColor="@color/gps_text" />
+            android:textColor="@color/gps_text" android:minHeight="48dp"
+    />
     </LinearLayout>
 
     <LinearLayout
@@ -75,7 +78,7 @@
         <EditText
             android:id="@+id/etOfflineMapSearch"
             android:layout_width="0dp"
-            android:layout_height="42dp"
+            android:layout_height="48dp"
             android:layout_weight="1"
             android:hint="Rechercher une région…"
             android:singleLine="true"
@@ -83,34 +86,39 @@
             android:textColor="@color/gps_text"
             android:textColorHint="@color/gps_text_dim"
             android:backgroundTint="@color/gps_green_dim"
-            android:textSize="13sp" />
+            android:textSize="13sp" android:minHeight="48dp"
+    />
 
         <Button
             android:id="@+id/btnOfflineMapView"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
+            android:layout_height="48dp"
             android:layout_marginStart="6dp"
             android:text="Carte"
             android:textSize="11sp"
             android:backgroundTint="@color/gps_card"
-            android:textColor="@color/gps_text" />
+            android:textColor="@color/gps_text" android:minHeight="48dp"
+    />
 
         <Button
             android:id="@+id/btnOfflineMapReset"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
+            android:layout_height="48dp"
             android:layout_marginStart="4dp"
             android:text="Recentrer"
             android:textSize="10sp"
             android:backgroundTint="@color/gps_card"
             android:textColor="@color/gps_text"
-            android:visibility="gone" />
+            android:visibility="gone" android:minHeight="48dp"
+    />
     </LinearLayout>
 
     <FrameLayout
         android:id="@+id/offlineMapSelectionFrame"
         android:layout_width="match_parent"
-        android:layout_height="244dp"
+        android:layout_height="0dp"
+        android:layout_weight="0.85"
+        android:minHeight="160dp"
         android:layout_marginTop="6dp"
         android:visibility="gone" />
 
@@ -185,18 +193,19 @@
         <Button
             android:id="@+id/btnOfflineCancelDownload"
             android:layout_width="wrap_content"
-            android:layout_height="38dp"
+            android:layout_height="48dp"
             android:layout_gravity="end"
             android:text="Annuler le téléchargement"
             android:textSize="11sp"
             android:backgroundTint="@color/gps_card"
-            android:textColor="@color/gps_text" />
+            android:textColor="@color/gps_text" android:minHeight="48dp"
+    />
     </LinearLayout>
 
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
+        android:layout_weight="1.15"
         android:fillViewport="true"
         android:paddingTop="6dp">
 

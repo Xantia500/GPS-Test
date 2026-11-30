@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <!-- Redondant avec allowBackup=false, conservé comme défense en profondeur. -->
+            <exclude domain="root" path="." />
+            <exclude domain="file" path="." />
+            <exclude domain="database" path="." />
+            <exclude domain="sharedpref" path="." />
+            <exclude domain="external" path="." />
+            <exclude domain="device_root" path="." />
+            <exclude domain="device_file" path="." />
+            <exclude domain="device_database" path="." />
+            <exclude domain="device_sharedpref" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <!-- Certains OEM peuvent autoriser le transfert appareil-à-appareil
+             malgré allowBackup=false : toutes les données restent exclues. -->
+            <exclude domain="root" path="." />
+            <exclude domain="file" path="." />
+            <exclude domain="database" path="." />
+            <exclude domain="sharedpref" path="." />
+            <exclude domain="external" path="." />
+            <exclude domain="device_root" path="." />
+            <exclude domain="device_file" path="." />
+            <exclude domain="device_database" path="." />
+            <exclude domain="device_sharedpref" path="." />
+    </device-transfer>
+    <cross-platform-transfer platform="ios">
+        <!-- GPS-Test n'a pas d'application iOS associée. Cette identité sentinelle
+             n'est liée à aucun produit iOS réel ; toutes les données sont exclues. -->
+            <exclude domain="root" path="." />
+            <exclude domain="file" path="." />
+            <exclude domain="database" path="." />
+            <exclude domain="sharedpref" path="." />
+            <exclude domain="external" path="." />
+            <exclude domain="device_root" path="." />
+            <exclude domain="device_file" path="." />
+            <exclude domain="device_database" path="." />
+            <exclude domain="device_sharedpref" path="." />
+        <platform-specific-params
+            bundleId="com.example.gpstest.no.ios.companion"
+            teamId="0000000000"
+            contentVersion="disabled" />
+    </cross-platform-transfer>
+</data-extraction-rules>

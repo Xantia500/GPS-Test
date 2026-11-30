@@ -503,27 +503,18 @@ public class SettingsActivity extends AppCompatActivity {
     /**
      * Applique le thème choisi et recrée l'écran.
      *
-     * POURQUOI recreate() EST INÉVITABLE ICI, UNE FOIS, ET PAS EN BOUCLE :
-     * changer uiMode change les ressources résolues (@color/gps_bg vaut une
-     * autre valeur). Les vues déjà créées gardent les anciennes. Il faut donc
-     * reconstruire l'écran. On le fait UNE fois, ici, à la demande explicite
-     * de l'utilisateur — et pas à chaque retour au premier plan, ce qui
-     * ferait clignoter l'app en permanence.
-     *
-     * On ne recrée que si quelque chose a réellement changé : appuyer sur le
-     * bouton déjà coché ne doit rien faire du tout.
+     * AppCompatDelegate propage le changement de mode aux activités hôtes.
+     * Le bouton déjà sélectionné ne déclenche aucune transition inutile.
      */
     private void applyTheme(ThemeMode.Mode m) {
         ThemeManager.write(this, m);
         boolean changed = ThemeManager.applyTo(this, m);
-        if (changed) {
-            recreate();
-        } else {
-            // Rien à forcer (mode SYSTÈME) ou déjà dans ce mode : on
-            // resynchronise les boutons sur l'état réel, au cas où le clic
-            // ait porté sur un bouton déjà coché.
+        if (!changed) {
+            // Rien à appliquer : resynchroniser les contrôles sans recréer.
             reflectTheme();
         }
+        // En cas de changement, AppCompatDelegate propage uiMode aux hôtes
+        // AppCompatActivity et gère leur recréation une seule fois.
     }
 
     /**

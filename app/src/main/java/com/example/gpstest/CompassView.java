@@ -101,7 +101,14 @@ public class CompassView extends View {
         return v * getResources().getDisplayMetrics().density;
     }
 
+    private float sp(float v) {
+        return v * getResources().getDisplayMetrics().scaledDensity;
+    }
+
     private void init(Context c) {
+        setFocusable(true);
+        setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        setContentDescription(c.getString(R.string.compass_waiting));
         colorAccent = ThemeManager.color(c, R.color.gps_green,  0xFF2E7D32);
         colorText   = ThemeManager.color(c, R.color.gps_text,   0xFF14261A);
         colorDim    = ThemeManager.color(c, R.color.gps_text_dim, 0xFF5A6B5F);
@@ -240,7 +247,7 @@ public class CompassView extends View {
         if (radius < dp(20)) return;      // vue écrasée : rien de lisible
 
         // ---- étiquette du nord de référence, en haut à gauche ----
-        labelPaint.setTextSize(dp(9));
+        labelPaint.setTextSize(sp(11));
         canvas.drawText(trueNorth ? "NORD VRAI" : "NORD MAGN.",
                 cx, dp(11), labelPaint);
 
@@ -310,7 +317,7 @@ public class CompassView extends View {
             // Pas d'azimut : un point d'interrogation plutôt qu'une
             // aiguille figée au nord, qui serait une mesure inventée.
             textPaint.setColor(colorDim);
-            textPaint.setTextSize(dp(28));
+            textPaint.setTextSize(sp(28));
             canvas.drawText("?", cx, cy + dp(10), textPaint);
         }
 
@@ -348,7 +355,8 @@ public class CompassView extends View {
             // 0,54 et non 0,60 : à 0,60 le haut du « 312° » frôle le liseré
             // du disque, et sur une police système plus haute que celle de
             // la vérification, il le franchirait.
-            float sizeDeg = discR * 0.54f;
+            float sizeDeg = discR * 0.54f * getResources().getDisplayMetrics().scaledDensity
+                    / getResources().getDisplayMetrics().density;
             textPaint.setTextSize(sizeDeg);
             textPaint.getFontMetrics(fm);
             // Centrage vertical exact : le milieu optique de la ligne est
@@ -375,7 +383,8 @@ public class CompassView extends View {
             // 1,68 — une marge de 2 %, que la moindre différence de police
             // entre appareils suffit à consommer. À 0,26 il reste 15 % de
             // marge, et le texte est toujours parfaitement lisible.
-            float sizeCard = discR * 0.26f;
+            float sizeCard = discR * 0.26f * getResources().getDisplayMetrics().scaledDensity
+                    / getResources().getDisplayMetrics().density;
             textPaint.setTextSize(sizeCard);
             float largeurMax = discR * 1.60f;      // 2 * 0.80 * discR
             float mesure = textPaint.measureText(card);
@@ -390,7 +399,7 @@ public class CompassView extends View {
             // un écran de téléphone. À ce stade, on abrège plutôt que de
             // réduire davantage — un « O-S-O » lisible vaut mieux qu'un
             // « Ouest-Sud-Ouest » de 6 sp.
-            float plancher = dp(9);
+            float plancher = sp(11);
             if (sizeCard < plancher) {
                 card = Compass.abbreviate(card);
                 textPaint.setTextSize(plancher);
@@ -408,7 +417,7 @@ public class CompassView extends View {
         // ---- avertissement : nord vrai demandé, déclinaison inconnue ----
         if (declinationUnknown) {
             labelPaint.setColor(colorWarn);
-            labelPaint.setTextSize(dp(9));
+            labelPaint.setTextSize(sp(11));
             canvas.drawText("cap magnétique (déclinaison inconnue)",
                     cx, h - dp(4), labelPaint);
             labelPaint.setColor(colorDim);
@@ -431,7 +440,7 @@ public class CompassView extends View {
         float rr = r * 0.74f;
         float x = cx + (float) Math.cos(a) * rr;
         float y = cy + (float) Math.sin(a) * rr;
-        cardPaint.setTextSize(dp(isNorth ? 15 : 13));
+        cardPaint.setTextSize(sp(isNorth ? 15 : 13));
         cardPaint.setColor(isNorth ? colorAccent : colorText);
         // +5 : approximation de la demi-hauteur de capitale, pour centrer
         // le glyphe sur son point d'ancrage.

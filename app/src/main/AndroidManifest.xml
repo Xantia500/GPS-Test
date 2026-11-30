@@ -30,7 +30,9 @@
          de stockage. Sans lui, les GPX restent dans /Android/data/... et
          l'utilisateur ne peut ni les voir ni les utiliser. -->
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"

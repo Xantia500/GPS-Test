@@ -13,7 +13,7 @@
         android:layout_width="86dp"
         android:layout_height="wrap_content"
         android:textColor="@color/gps_text"
-        android:textSize="11sp"
+        android:textSize="12sp"
         android:fontFamily="monospace" />
 
     <!-- Bande L1 / L5 -->
@@ -22,7 +22,7 @@
         android:layout_width="30dp"
         android:layout_height="wrap_content"
         android:textColor="@color/gps_text_warning"
-        android:textSize="10sp"
+        android:textSize="12sp"
         android:textStyle="bold"
         android:fontFamily="monospace" />
 
@@ -44,6 +44,6 @@
         android:layout_height="wrap_content"
         android:gravity="end"
         android:textColor="@color/gps_text_dim"
-        android:textSize="10sp"
+        android:textSize="12sp"
         android:fontFamily="monospace" />
 </LinearLayout>

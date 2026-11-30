@@ -16,34 +16,37 @@
         <Button
             android:id="@+id/btnMapLoad"
             android:layout_width="0dp"
-            android:layout_height="40dp"
+            android:layout_height="48dp"
             android:layout_weight="1"
             android:text="@string/map_load"
             android:textSize="12sp"
             android:backgroundTint="@color/gps_green_dim"
-            android:textColor="@color/gps_text" />
+            android:textColor="@color/gps_text" android:minHeight="48dp"
+    />
 
         <Button
             android:id="@+id/btnMapFollow"
             android:layout_width="0dp"
-            android:layout_height="40dp"
+            android:layout_height="48dp"
             android:layout_weight="1"
             android:layout_marginStart="6dp"
             android:text="@string/map_follow"
             android:textSize="12sp"
             android:backgroundTint="@color/gps_card"
-            android:textColor="@color/gps_text_dim" />
+            android:textColor="@color/gps_text_dim" android:minHeight="48dp"
+    />
 
         <Button
             android:id="@+id/btnMapOffline"
             android:layout_width="0dp"
-            android:layout_height="40dp"
+            android:layout_height="48dp"
             android:layout_weight="1"
             android:layout_marginStart="6dp"
             android:text="@string/map_offline_manager"
             android:textSize="11sp"
             android:backgroundTint="@color/gps_card"
-            android:textColor="@color/gps_text" />
+            android:textColor="@color/gps_text" android:minHeight="48dp"
+    />
     </LinearLayout>
 
     <LinearLayout
@@ -58,24 +61,26 @@
         <Button
             android:id="@+id/btnMapStyle"
             android:layout_width="0dp"
-            android:layout_height="36dp"
+            android:layout_height="48dp"
             android:layout_weight="1"
             android:text="Style de carte"
             android:textSize="11sp"
             android:backgroundTint="@color/gps_card"
             android:textColor="@color/gps_text"
-            android:visibility="gone" />
+            android:visibility="gone" android:minHeight="48dp"
+    />
 
         <Button
             android:id="@+id/btnMapOrientation"
             android:layout_width="0dp"
-            android:layout_height="36dp"
+            android:layout_height="48dp"
             android:layout_weight="1"
             android:layout_marginStart="6dp"
             android:text="Nord en haut"
             android:textSize="11sp"
             android:backgroundTint="@color/gps_card"
-            android:textColor="@color/gps_text_dim" />
+            android:textColor="@color/gps_text_dim" android:minHeight="48dp"
+    />
     </LinearLayout>
 
     <!-- Bandeau d'information sur la trace chargée -->
@@ -116,12 +121,13 @@
         <Button
             android:id="@+id/btnMapCancelImport"
             android:layout_width="wrap_content"
-            android:layout_height="36dp"
+            android:layout_height="48dp"
             android:minWidth="72dp"
             android:text="@string/map_import_cancel"
             android:textSize="11sp"
             android:backgroundTint="@color/gps_card"
-            android:textColor="@color/gps_text" />
+            android:textColor="@color/gps_text" android:minHeight="48dp"
+    />
     </LinearLayout>
 
     <!-- Le renderer Mapsforge ou le canevas local ajoute sa vue ici. -->

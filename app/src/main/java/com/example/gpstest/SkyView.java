@@ -96,6 +96,8 @@ public class SkyView extends View {
     }
 
     private void init() {
+        setFocusable(true);
+        setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         labelN = getContext().getString(R.string.sky_north);
         labelS = getContext().getString(R.string.sky_south);
         labelE = getContext().getString(R.string.sky_east);
@@ -105,18 +107,42 @@ public class SkyView extends View {
         gridPaint.setStyle(Paint.Style.STROKE);
         gridPaint.setStrokeWidth(2f);
 
-        textPaint.setTextSize(28f);
+        textPaint.setTextSize(sp(16f));
         textPaint.setTextAlign(Paint.Align.CENTER);
 
         satPaint.setStyle(Paint.Style.FILL);
 
         applyColors();
+        updateAccessibilityDescription();
     }
 
     public void setSatellites(List<SatInfo> list) {
-        this.satellites = list;
-        this.empty = (list == null || list.isEmpty());
+        this.satellites = list == null ? java.util.Collections.emptyList()
+                : java.util.Collections.unmodifiableList(new java.util.ArrayList<>(list));
+        this.empty = this.satellites.isEmpty();
+        updateAccessibilityDescription();
         invalidate();
+    }
+
+    private void updateAccessibilityDescription() {
+        if (empty || satellites == null) {
+            setContentDescription(getContext().getString(R.string.sky_view_accessibility_empty));
+            return;
+        }
+        int used = 0;
+        for (SatInfo satellite : satellites) {
+            if (satellite != null && satellite.inFix) used++;
+        }
+        setContentDescription(getContext().getString(
+                R.string.sky_view_accessibility_summary, satellites.size(), used));
+    }
+
+    private float dp(float value) {
+        return value * getResources().getDisplayMetrics().density;
+    }
+
+    private float sp(float value) {
+        return value * getResources().getDisplayMetrics().scaledDensity;
     }
 
     @Override
@@ -125,7 +151,7 @@ public class SkyView extends View {
 
         float cx = getWidth() / 2f;
         float cy = getHeight() / 2f;
-        float radius = Math.min(cx, cy) - 22f;
+        float radius = Math.max(0f, Math.min(cx, cy) - dp(22f));
 
         // --- Cercles d'élévation : 0° (horizon), 30°, 60° ---
         canvas.drawCircle(cx, cy, radius, gridPaint);
@@ -137,13 +163,13 @@ public class SkyView extends View {
         canvas.drawLine(cx - radius, cy, cx + radius, cy, gridPaint);
 
         // --- Lettres cardinales (résolues dans init(), voir plus haut) ---
-        canvas.drawText(labelN, cx, cy - radius - 6f, textPaint);
-        canvas.drawText(labelS, cx, cy + radius + 26f, textPaint);
-        canvas.drawText(labelE, cx + radius + 16f, cy + 9f, textPaint);
-        canvas.drawText(labelW, cx - radius - 16f, cy + 9f, textPaint);
+        canvas.drawText(labelN, cx, cy - radius - dp(6f), textPaint);
+        canvas.drawText(labelS, cx, cy + radius + dp(26f), textPaint);
+        canvas.drawText(labelE, cx + radius + dp(16f), cy + dp(9f), textPaint);
+        canvas.drawText(labelW, cx - radius - dp(16f), cy + dp(9f), textPaint);
 
         // Taille fixe des numéros : réglée UNE fois, pas à chaque satellite.
-        textPaint.setTextSize(20f);
+        textPaint.setTextSize(sp(12f));
 
         if (empty || satellites == null) {
             // ATTENTION : on ne fait que changer la couleur du textPaint, on
@@ -176,7 +202,7 @@ public class SkyView extends View {
             float fraction = Utils.snrFraction(sat.cn0);
 
             // Taille proportionnelle au signal : 5 à 11 px de rayon
-            float r = 5f + fraction * 6f;
+            float r = dp(4f + fraction * 4f);
 
             int color;
             if (fraction >= 0.6f)      color = satStrong;
@@ -190,7 +216,7 @@ public class SkyView extends View {
             // setTextSize est HORS de la boucle : il ne change jamais.
             textPaint.setColor(color);
             canvas.drawText(Integer.toString(sat.svid),
-                    xy0, xy1 - r - 5f, textPaint);
+                    xy0, xy1 - r - dp(4f), textPaint);
         }
     }
 }

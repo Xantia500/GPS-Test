@@ -10,6 +10,8 @@ import android.view.ViewConfiguration;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.IdentityHashMap;
+import java.util.function.BooleanSupplier;
 
 /** Carte vectorielle légère de sélection des régions, dessinée depuis les .poly. */
 public final class MapRegionSelectionView extends View {
@@ -33,6 +35,77 @@ public final class MapRegionSelectionView extends View {
         }
     }
 
+    /**
+     * Géométrie préparée sur le worker de chargement des frontières.
+     * Les Path sont totalement construits avant publication vers le thread UI,
+     * puis ne sont plus mutés. Cela évite de trier jusqu'à 180 000 longitudes
+     * et de construire les Path pendant le premier onDraw().
+     */
+    public static final class PreparedGeometry {
+        private final MapRegionProjection.Bounds bounds;
+        private final IdentityHashMap<MapsforgePolyParser.Polygon, Path> paths;
+        private final IdentityHashMap<MapsforgePolyParser.Polygon, Boolean> polygons;
+
+        private PreparedGeometry(MapRegionProjection.Bounds bounds,
+                IdentityHashMap<MapsforgePolyParser.Polygon, Path> paths,
+                IdentityHashMap<MapsforgePolyParser.Polygon, Boolean> polygons) {
+            this.bounds = bounds;
+            this.paths = paths;
+            this.polygons = polygons;
+        }
+
+        private boolean matches(List<RegionItem> items) {
+            IdentityHashMap<MapsforgePolyParser.Polygon, Boolean> observed =
+                    new IdentityHashMap<>();
+            if (items != null) {
+                for (RegionItem item : items) {
+                    if (item == null || item.polygon == null) continue;
+                    if (!polygons.containsKey(item.polygon)) return false;
+                    observed.put(item.polygon, Boolean.TRUE);
+                }
+            }
+            // La comparaison porte sur les identités uniques, pas sur le nombre
+            // d'entrées : deux régions peuvent exceptionnellement partager le
+            // même objet Polygon sans invalider le paquet préparé.
+            return observed.size() == polygons.size();
+        }
+    }
+
+    /** Prépare les limites et Path hors thread UI. Les objets source sont immuables. */
+    public static PreparedGeometry prepareGeometry(List<RegionItem> items) {
+        return prepareGeometry(items, () -> false);
+    }
+
+    /** Préparation annulable : un ancien dossier ne monopolise pas le worker. */
+    public static PreparedGeometry prepareGeometry(List<RegionItem> items,
+            BooleanSupplier cancelled) {
+        BooleanSupplier cancellation = cancelled == null ? () -> false : cancelled;
+        if (cancellation.getAsBoolean()) return null;
+        ArrayList<MapsforgePolyParser.Polygon> source = new ArrayList<>();
+        IdentityHashMap<MapsforgePolyParser.Polygon, Boolean> seen = new IdentityHashMap<>();
+        if (items != null) {
+            int itemIndex = 0;
+            for (RegionItem item : items) {
+                if ((itemIndex++ & 31) == 0 && cancellation.getAsBoolean()) return null;
+                if (item != null && item.polygon != null && !seen.containsKey(item.polygon)) {
+                    source.add(item.polygon);
+                    seen.put(item.polygon, Boolean.TRUE);
+                }
+            }
+        }
+        MapRegionProjection.Bounds preparedBounds = MapRegionProjection.fromPolygons(source);
+        if (cancellation.getAsBoolean()) return null;
+        IdentityHashMap<MapsforgePolyParser.Polygon, Path> preparedPaths = new IdentityHashMap<>();
+        for (MapsforgePolyParser.Polygon polygon : source) {
+            if (cancellation.getAsBoolean()) return null;
+            Path path = buildWorldPath(polygon, preparedBounds, cancellation);
+            if (cancellation.getAsBoolean()) return null;
+            if (path != null) preparedPaths.put(polygon, path);
+        }
+        return cancellation.getAsBoolean()
+                ? null : new PreparedGeometry(preparedBounds, preparedPaths, seen);
+    }
+
     public interface OnRegionClickListener { void onRegionClick(RegionItem item); }
 
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -42,6 +115,10 @@ public final class MapRegionSelectionView extends View {
     private final Paint graticule = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint coordinateLabel = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final ArrayList<RegionItem> regions = new ArrayList<>();
+    // Polygones immuables : géométrie Mercator mise en cache par identité.
+    // Le pan/zoom est appliqué par matrice Canvas, sans reprojeter chaque sommet.
+    private final IdentityHashMap<MapsforgePolyParser.Polygon, Path> geometryCache =
+            new IdentityHashMap<>();
     private OnRegionClickListener listener;
     private String selectedId;
     private MapRegionProjection.Bounds bounds = MapRegionProjection.worldBounds();
@@ -60,29 +137,49 @@ public final class MapRegionSelectionView extends View {
         fill.setStyle(Paint.Style.FILL);
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeWidth(dp(1.3f));
-        label.setTextSize(dp(10));
+        label.setTextSize(sp(12));
         label.setTextAlign(Paint.Align.CENTER);
-        hint.setTextSize(dp(12));
+        hint.setTextSize(sp(13));
         hint.setTextAlign(Paint.Align.CENTER);
         hint.setColor(0xFFB8C4D2);
         graticule.setStyle(Paint.Style.STROKE);
         graticule.setStrokeWidth(dp(0.7f));
         graticule.setColor(0x254F7796);
-        coordinateLabel.setTextSize(dp(9));
+        coordinateLabel.setTextSize(sp(11));
         coordinateLabel.setColor(0xFF8195A9);
         coordinateLabel.setShadowLayer(dp(1), 0, 0, 0xCC101923);
         setBackgroundColor(0xFF101923);
+        setFocusable(true);
+        setClickable(true);
+        setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        updateAccessibilityDescription();
     }
 
     public void setOnRegionClickListener(OnRegionClickListener listener) { this.listener = listener; }
 
     /** Charge un nouveau dossier et ajuste la caméra pour cadrer ses régions. */
     public void setRegions(List<RegionItem> items) {
+        setRegions(items, null);
+    }
+
+    /**
+     * Variante préférée : accepte les limites et Path calculés sur le worker.
+     * Si le paquet ne correspond pas exactement aux identités des polygones,
+     * repli conservateur sur le calcul local (cas d'un appelant ancien).
+     */
+    public void setRegions(List<RegionItem> items, PreparedGeometry prepared) {
         regions.clear();
         if (items != null) regions.addAll(items);
         selectedId = null;
         zoom = 1f; panX = 0; panY = 0;
-        recomputeBounds();
+        geometryCache.clear();
+        if (prepared != null && prepared.matches(regions)) {
+            bounds = prepared.bounds;
+            geometryCache.putAll(prepared.paths);
+        } else {
+            recomputeBounds();
+        }
+        updateAccessibilityDescription();
         invalidate();
     }
 
@@ -100,11 +197,13 @@ public final class MapRegionSelectionView extends View {
             }
             if (!stillPresent) selectedId = null;
         }
+        updateAccessibilityDescription();
         invalidate();
     }
 
     public void select(String regionId) {
         selectedId = regionId;
+        updateAccessibilityDescription();
         invalidate();
     }
 
@@ -124,7 +223,9 @@ public final class MapRegionSelectionView extends View {
             if (item != null && item.polygon != null
                     && item.polygon.contains(latitude, longitude)) {
                 selectedId = item.regionId;
+                updateAccessibilityDescription();
                 invalidate();
+                sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_SELECTED);
                 if (listener != null) listener.onRegionClick(item);
                 return true;
             }
@@ -149,21 +250,43 @@ public final class MapRegionSelectionView extends View {
                     getHeight() / 2f + dp(22), hint);
             return;
         }
+
+        // Transforme une géométrie Mercator pré-calculée. Le pan et le zoom
+        // ne provoquent plus une allocation Path/double[] pour chaque sommet.
+        double scale = MapRegionProjection.scale(bounds, getWidth(), getHeight(), zoom,
+                Math.round(dp(32)), Math.round(dp(40)));
+        if (!Double.isFinite(scale) || scale <= 0d) return;
+        double centerX = (bounds.minX + bounds.maxX) * 0.5d;
+        double centerY = (bounds.minY + bounds.maxY) * 0.5d;
+        int geometrySave = canvas.save();
+        canvas.clipRect(0, 0, getWidth(), getHeight());
+        canvas.translate((float) (getWidth() * 0.5d + panX - centerX * scale),
+                (float) (getHeight() * 0.5d + panY + centerY * scale));
+        canvas.scale((float) scale, (float) -scale);
+
         for (RegionItem region : regions) {
             if (region == null || region.polygon == null) continue;
-            Path path = buildPath(region.polygon);
+            Path path = geometryFor(region.polygon);
             if (path == null) continue;
             fill.setColor(fillColor(region));
             stroke.setColor(strokeColor(region));
-            stroke.setStrokeWidth(region.regionId.equals(selectedId) ? dp(2.4f) : dp(1.1f));
+            float desiredStroke = region.regionId.equals(selectedId) ? dp(2.4f) : dp(1.1f);
+            stroke.setStrokeWidth((float) (desiredStroke / scale));
             canvas.drawPath(path, fill);
             canvas.drawPath(path, stroke);
-            double effectiveZoom = zoom;
-            if (effectiveZoom <= 4.2 || region.regionId.equals(selectedId)) {
+        }
+        canvas.restoreToCount(geometrySave);
+
+        // Les libellés restent en coordonnées écran pour conserver une taille
+        // typographique constante malgré le zoom cartographique.
+        for (RegionItem region : regions) {
+            if (region == null || region.polygon == null) continue;
+            if (zoom <= 4.2f || region.regionId.equals(selectedId)) {
                 double lon = MapRegionProjection.polygonCenterLongitude(region.polygon);
                 double lat = (region.polygon.minLatitude + region.polygon.maxLatitude) / 2d;
                 double[] xy = project(lat, lon);
-                if (xy[0] > 4 && xy[0] < getWidth() - 4 && xy[1] > 14 && xy[1] < getHeight() - 6) {
+                if (xy[0] > 4 && xy[0] < getWidth() - 4
+                        && xy[1] > 14 && xy[1] < getHeight() - 6) {
                     label.setColor(0xFFEAF0F6);
                     label.setShadowLayer(dp(2), 0, 0, 0xCC000000);
                     canvas.drawText(region.displayName, (float) xy[0], (float) xy[1], label);
@@ -175,6 +298,33 @@ public final class MapRegionSelectionView extends View {
         canvas.drawText("Pincer pour zoomer · déplacer · toucher une région",
                 dp(10), getHeight() - dp(12), hint);
         hint.setTextAlign(Paint.Align.CENTER);
+    }
+
+    private Path geometryFor(MapsforgePolyParser.Polygon polygon) {
+        Path cached = geometryCache.get(polygon);
+        if (cached != null) return cached;
+        Path built = buildWorldPath(polygon, bounds, () -> false);
+        if (built != null) geometryCache.put(polygon, built);
+        return built;
+    }
+
+    private void updateAccessibilityDescription() {
+        if (regions.isEmpty()) {
+            setContentDescription(getContext().getString(
+                    R.string.region_map_accessibility_empty));
+            return;
+        }
+        if (selectedId != null) {
+            for (RegionItem item : regions) {
+                if (item != null && selectedId.equals(item.regionId)) {
+                    setContentDescription(getContext().getString(
+                            R.string.region_map_accessibility_selected, item.displayName));
+                    return;
+                }
+            }
+        }
+        setContentDescription(getContext().getString(
+                R.string.region_map_accessibility_summary, regions.size()));
     }
 
     /** Graticule discret : repères géographiques constants même sans carte déjà installée. */
@@ -210,30 +360,36 @@ public final class MapRegionSelectionView extends View {
         return rounded + "°";
     }
 
-    private Path buildPath(MapsforgePolyParser.Polygon polygon) {
+    /** Construit une seule fois les coordonnées Mercator indépendantes du viewport. */
+    private static Path buildWorldPath(MapsforgePolyParser.Polygon polygon,
+                                        MapRegionProjection.Bounds bounds,
+                                        BooleanSupplier cancelled) {
         Path path = new Path();
         path.setFillType(Path.FillType.EVEN_ODD);
         boolean any = false;
         for (MapsforgePolyParser.Ring ring : polygon.rings) {
-            if (ring.points.size() < 3) continue;
+            if (cancelled.getAsBoolean()) return null;
+            if (ring == null || ring.points.size() < 3) continue;
             MapsforgePolyParser.Point first = ring.points.get(0);
             double previousLongitude = MapRegionProjection.unwrapLongitude(
                     first.longitude, bounds.centerLongitude);
-            double[] start = project(first.latitude, previousLongitude);
-            path.moveTo((float) start[0], (float) start[1]);
+            path.moveTo((float) Math.toRadians(previousLongitude),
+                    (float) MapRegionProjection.mercatorY(first.latitude));
             int size = ring.points.size();
             int stride = MapsforgePolygonSampler.stride(size);
             for (int i = 1; i < size - 1; i += stride) {
+                if ((i & 1023) == 0 && cancelled.getAsBoolean()) return null;
                 MapsforgePolyParser.Point point = ring.points.get(i);
                 previousLongitude = MapRegionProjection.unwrapLongitude(
                         point.longitude, previousLongitude);
-                double[] xy = project(point.latitude, previousLongitude);
-                path.lineTo((float) xy[0], (float) xy[1]);
+                path.lineTo((float) Math.toRadians(previousLongitude),
+                        (float) MapRegionProjection.mercatorY(point.latitude));
             }
             MapsforgePolyParser.Point last = ring.points.get(size - 1);
-            previousLongitude = MapRegionProjection.unwrapLongitude(last.longitude, previousLongitude);
-            double[] end = project(last.latitude, previousLongitude);
-            path.lineTo((float) end[0], (float) end[1]);
+            previousLongitude = MapRegionProjection.unwrapLongitude(
+                    last.longitude, previousLongitude);
+            path.lineTo((float) Math.toRadians(previousLongitude),
+                    (float) MapRegionProjection.mercatorY(last.latitude));
             path.close();
             any = true;
         }
@@ -326,8 +482,11 @@ public final class MapRegionSelectionView extends View {
                         RegionItem item = regions.get(i);
                         if (item.polygon.contains(coordinate[0], coordinate[1])) {
                             selectedId = item.regionId;
+                            updateAccessibilityDescription();
                             invalidate();
                             performClick();
+                            sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_SELECTED);
+                            announceForAccessibility(item.displayName);
                             if (listener != null) listener.onRegionClick(item);
                             return true;
                         }
@@ -354,4 +513,5 @@ public final class MapRegionSelectionView extends View {
     private static float midpointX(MotionEvent event) { return (event.getX(0) + event.getX(1)) / 2f; }
     private static float midpointY(MotionEvent event) { return (event.getY(0) + event.getY(1)) / 2f; }
     private float dp(float value) { return value * getResources().getDisplayMetrics().density; }
+    private float sp(float value) { return value * getResources().getDisplayMetrics().scaledDensity; }
 }

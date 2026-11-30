@@ -3,56 +3,19 @@ package com.example.gpstest;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.os.Build;
+import androidx.appcompat.app.AppCompatDelegate;
 
 /**
- * LE THÈME : suivre le téléphone par défaut, et laisser l'utilisateur décider.
+ * Centralise les trois modes d'affichage jour/nuit de GPS-Test.
  *
- * ══════════════════════════════════════════════════════════════════════
- * LES TROIS MODES, ET POURQUOI IL Y EN A TROIS
- * ══════════════════════════════════════════════════════════════════════
+ * La préférence est persistée indépendamment du mécanisme de rendu.
+ * AppCompatDelegate propage le mode aux hôtes AppCompat et gère les
+ * recréations de ressources nécessaires. Les activités GNSS/GPX sont
+ * recréées comme écrans, mais le foreground service de suivi est un
+ * composant distinct : le changement de thème ne l'arrête pas.
  *
- *   SYSTÈME  — l'app suit le réglage du téléphone (défaut, recommandé).
- *   CLAIR    — toujours clair, même si le téléphone est en mode nuit.
- *   SOMBRE   — toujours sombre.
- *
- * Pourquoi proposer CLAIR et SOMBRE alors que le téléphone a déjà ce
- * réglage : parce qu'un utilisateur peut vouloir une app GPS toujours
- * sombre (usage de nuit, en voiture) alors que son téléphone bascule
- * automatiquement au coucher du soleil. Un mode explicite est une attente
- * normale depuis Android 10 ; son absence se remarque.
- *
- * ══════════════════════════════════════════════════════════════════════
- * COMMENT ÇA MARCHE, SANS BIBLIOTHÈQUE ET SANS RECRÉER L'ACTIVITÉ
- * ══════════════════════════════════════════════════════════════════════
- *
- * Le « mode nuit » d'AppCompat (AppCompatDelegate.setDefaultNightMode)
- * existe, mais il passe son temps à RECRÉER les Activities : à chaque
- * changement, l'écran clignote et tout état non sauvegardé est perdu.
- * Pour une app de mesure GNSS en cours d'enregistrement, c'est inacceptable.
- *
- * On utilise donc directement l'API système, disponible depuis l'API 17 :
- *
- *     Resources.getConfiguration().uiMode  &= ~UI_MODE_NIGHT_MASK
- *     Resources.getConfiguration().uiMode  |= UI_MODE_NIGHT_YES/NO
- *     Resources.updateConfiguration(cfg, metrics)
- *
- * C'est exactement ce que fait AppCompat en interne. La différence : c'est
- * nous qui appelons recreate(), une seule fois, au moment où l'utilisateur
- * change le réglage — et pas le framework, en boucle, quand il en a envie.
- *
- * ══════════════════════════════════════════════════════════════════════
- * LA LIMITE HONNÊTE DE updateConfiguration
- * ══════════════════════════════════════════════════════════════════════
- *
- * updateConfiguration() est dépréciée depuis l'API 25 pour les changements
- * de configuration « généraux » (densité, langue…). Elle reste le seul
- * mécanisme synchrone pour forcer uiMode, et elle fonctionne — mais elle
- * n'est PAS officiellement garantie à long terme. Une migration vers
- * AppCompatDelegate reste possible plus tard ; elle aurait un coût (recréation
- * automatique, comportement moins prévisible) qu'on ne veut pas payer ici.
- *
- * Le code est donc isolé dans cette classe : si un jour il faut changer de
- * mécanisme, un seul fichier bouge.
+ * Toutes les activités qui appellent applyTo() doivent étendre
+ * AppCompatActivity afin de partager le même contrat DayNight.
  */
 public final class ThemeManager {
 
@@ -76,88 +39,36 @@ public final class ThemeManager {
     }
 
     /**
-     * Applique un mode au contexte de l'application.
+     * Applique le mode global via AppCompat DayNight.
      *
-     * À APPELER AVANT setContentView(), dans onCreate(). Après, les vues sont
-     * déjà créées avec les anciennes couleurs : on verrait un écran à moitié
-     * repeint.
+     * AppCompatDelegate gère les changements de configuration et recrée les
+     * hôtes AppCompat lorsque cela est nécessaire. Le service GNSS reste un
+     * composant distinct : il n'est pas recréé par un changement de thème.
+     * Les activités qui appellent cette méthode doivent étendre
+     * AppCompatActivity afin de participer au même contrat DayNight.
      *
-     * @return true si la configuration a effectivement changé (l'appelant
-     *         doit alors recréer l'Activity).
+     * @return true si le mode global a effectivement changé.
      */
     public static boolean applyTo(Context ctx, ThemeMode.Mode m) {
         if (m == null) m = ThemeMode.Mode.SYSTEM;
 
-        // CAPTURE EN PREMIER, AVANT TOUT FORÇAGE. Après, il est trop tard :
-        // la valeur du système aura été écrasée.
-        int sysBits = captureSystemNight(ctx);
-
-        Configuration cfg = new Configuration(ctx.getResources().getConfiguration());
-        int before = cfg.uiMode & Configuration.UI_MODE_NIGHT_MASK;
-
-        int wanted;
+        final int wanted;
         switch (m) {
-            case LIGHT: wanted = Configuration.UI_MODE_NIGHT_NO; break;
-            case DARK:  wanted = Configuration.UI_MODE_NIGHT_YES; break;
+            case LIGHT:
+                wanted = AppCompatDelegate.MODE_NIGHT_NO;
+                break;
+            case DARK:
+                wanted = AppCompatDelegate.MODE_NIGHT_YES;
+                break;
             case SYSTEM:
             default:
-                // Suivre le téléphone = RESTAURER la valeur mémorisée, pas
-                // « ne rien faire ». Voir la javadoc de systemNightBits.
-                wanted = sysBits;
-                if (wanted == Configuration.UI_MODE_NIGHT_UNDEFINED) return false;
+                wanted = AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM;
                 break;
         }
 
-        if (before == wanted) return false;   // déjà dans le bon mode
-
-        cfg.uiMode = (cfg.uiMode & ~Configuration.UI_MODE_NIGHT_MASK) | wanted;
-        ctx.getResources().updateConfiguration(cfg,
-                ctx.getResources().getDisplayMetrics());
+        if (AppCompatDelegate.getDefaultNightMode() == wanted) return false;
+        AppCompatDelegate.setDefaultNightMode(wanted);
         return true;
-    }
-
-    /**
-     * RÉGLAGE NUIT DU SYSTÈME, CAPTURÉ AVANT TOUT FORÇAGE.
-     *
-     * ══════════════════════════════════════════════════════════════════
-     * LE PROBLÈME QUE CETTE VARIABLE RÉSOUT
-     * ══════════════════════════════════════════════════════════════════
-     *
-     * Quand l'utilisateur choisit « Toujours clair », on ÉCRASE uiMode dans
-     * les Resources de l'application. Cette modification vit AUSSI LONGTEMPS
-     * QUE LE PROCESSUS. Conséquence : tant qu'il tourne, plus personne — y
-     * compris nous — ne peut relire le vrai réglage du téléphone. Il a été
-     * écrasé.
-     *
-     * Scénario réel sans cette variable :
-     *   1. téléphone en mode nuit, l'app force CLAIR ;
-     *   2. l'utilisateur repasse à « Suivre le téléphone » → on ne force
-     *      plus rien, donc on ne restaure rien ;
-     *   3. l'app RESTE claire alors que le téléphone est en mode nuit, et
-     *      ce jusqu'au prochain redémarrage du processus.
-     *
-     * Correctif : à la PREMIÈRE utilisation dans le processus — donc avant
-     * qu'on ait pu forcer quoi que ce soit — on lit le vrai réglage et on
-     * le MÉMORISE. Ensuite, « Suivre le téléphone » restaure cette valeur
-     * au lieu de ne rien faire.
-     *
-     * Une valeur entière négative (UI_MODE_NIGHT_UNDEFINED) reste gérée :
-     * elle signifie « le système ne dit rien », auquel cas on ne force pas.
-     */
-    private static int systemNightBits = -1;
-
-    /** À appeler en tout premier dans applyTo(). Une seule capture par processus. */
-    private static int captureSystemNight(Context ctx) {
-        if (systemNightBits == -1) {
-            systemNightBits = ctx.getResources().getConfiguration().uiMode
-                    & Configuration.UI_MODE_NIGHT_MASK;
-        }
-        return systemNightBits;
-    }
-
-    /** Réinitialise la capture. Utilisé par les tests uniquement. */
-    static void resetForTest() {
-        systemNightBits = -1;
     }
 
     /**

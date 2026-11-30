@@ -1,6 +1,6 @@
 package com.example.gpstest;
 
-import android.app.Activity;
+import androidx.appcompat.app.AppCompatActivity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.content.Intent;
@@ -37,7 +37,7 @@ import android.text.Editable;
 import android.text.TextWatcher;
 
 /** Catalogue et gestion des cartes vectorielles Mapsforge téléchargées à la demande. */
-public final class OfflineMapsActivity extends Activity {
+public final class OfflineMapsActivity extends AppCompatActivity {
     private static final String PREFS = OfflineMapDownloadContract.PREFS;
     private static final String KEY_ID = OfflineMapDownloadContract.KEY_ID;
     private static final String KEY_REGION = OfflineMapDownloadContract.KEY_REGION;
@@ -453,21 +453,29 @@ public final class OfflineMapsActivity extends Activity {
                             target.displayName, data.polygon, state, target));
                 }
                 if (token.get()) return;
+                // Calcul des bornes circulaires et construction des Path Mercator
+                // sur le worker : jamais de tri massif/allocation par sommet dans onDraw.
+                final MapRegionSelectionView.PreparedGeometry preparedGeometry =
+                        MapRegionSelectionView.prepareGeometry(loaded, token::get);
+                if (token.get() || preparedGeometry == null) return;
                 final int stale = staleCount;
                 ui.post(() -> {
                     if (!isUiAlive() || generation != boundaryGeneration || !mapViewVisible) return;
                     boundaryItems = loaded;
-                    regionSelectionView.setRegions(boundaryItems);
+                    regionSelectionView.setRegions(boundaryItems, preparedGeometry);
                     applyBoundarySearch();
                     String suffix = stale > 0 ? " · " + stale + " frontière(s) en cache ancien" : "";
                     tvStatus.setText(loaded.size() + " frontière(s) sélectionnable(s)" + suffix);
                 });
             } catch (Exception e) {
                 if (token.get()) return;
+                final MapRegionSelectionView.PreparedGeometry preparedGeometry =
+                        MapRegionSelectionView.prepareGeometry(loaded, token::get);
+                if (token.get() || preparedGeometry == null) return;
                 ui.post(() -> {
                     if (!isUiAlive() || generation != boundaryGeneration) return;
                     boundaryItems = loaded;
-                    regionSelectionView.setRegions(boundaryItems);
+                    regionSelectionView.setRegions(boundaryItems, preparedGeometry);
                     tvStatus.setText("Frontières indisponibles : " + safeMessage(e)
                             + ". Utilisez la liste des régions ci-dessous.");
                 });
@@ -966,7 +974,7 @@ public final class OfflineMapsActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(8, 8, 4, 8);
+        row.setPadding(dp(8), dp(8), dp(4), dp(8));
         return row;
     }
 
@@ -979,20 +987,21 @@ public final class OfflineMapsActivity extends Activity {
     private void addText(LinearLayout parent, String value, int size, boolean bold) {
         TextView text = new TextView(this);
         text.setText(value);
-        text.setTextSize(size);
+        text.setTextSize(Math.max(12, size));
         text.setTextColor(getResources().getColor(bold ? R.color.gps_text : R.color.gps_text_dim, getTheme()));
         if (bold) text.setTypeface(null, android.graphics.Typeface.BOLD);
-        text.setPadding(0, 2, 6, 2);
+        text.setPadding(0, dp(2), dp(6), dp(2));
         parent.addView(text);
     }
 
     private Button button(String label) {
         Button button = new Button(this);
         button.setText(label);
-        button.setTextSize(10);
-        button.setMinHeight(38);
-        button.setMinimumHeight(38);
-        button.setPadding(8, 0, 8, 0);
+        button.setTextSize(12);
+        int touchTarget = Math.round(48f * getResources().getDisplayMetrics().density);
+        button.setMinHeight(touchTarget);
+        button.setMinimumHeight(touchTarget);
+        button.setPadding(dp(8), 0, dp(8), 0);
         return button;
     }
 
@@ -1007,7 +1016,7 @@ public final class OfflineMapsActivity extends Activity {
         text.setText(message);
         text.setTextColor(getResources().getColor(R.color.gps_text_dim, getTheme()));
         text.setTextSize(12);
-        text.setPadding(10, 16, 10, 16);
+        text.setPadding(dp(10), dp(16), dp(10), dp(16));
         entries.addView(text);
     }
 
@@ -1026,6 +1035,10 @@ public final class OfflineMapsActivity extends Activity {
     private static final class DecimalFormatSymbolsHolder {
         static final java.text.DecimalFormatSymbols FRENCH =
                 java.text.DecimalFormatSymbols.getInstance(Locale.FRANCE);
+    }
+
+    private int dp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
     private static String safeMessage(Throwable error) {

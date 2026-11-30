@@ -1,0 +1,61 @@
+GPS-Test — LOT 8C-R4.13 à R4.15 — Résultats de préparation
+Date : 30 novembre 2026
+Base : MAJ25 (compilation GitHub confirmée par l'utilisateur)
+Candidate : R4.13–R4.15 / MAJ26
+
+1. Tests JVM
+- bash tools/run_jvm_tests.sh
+- 60 suites
+- 1 939 assertions réussies
+- 0 échec
+
+2. Vérificateurs statiques
+Les 22 scripts tools/verify_*.py ont été exécutés individuellement avec succès :
+- verify_android_project.py
+- verify_backup_policy.py
+- verify_gnss_lifecycle_diagnostics.py
+- verify_gnss_r47_r410.py
+- verify_gnss_ui_dispatch.py
+- verify_gpx_async_open.py
+- verify_gpx_checkpoint.py
+- verify_gpx_recovery.py
+- verify_gpx_recovery_management.py
+- verify_gpx_recovery_publication.py
+- verify_gpx_recovery_retention.py
+- verify_gpx_recovery_retry.py
+- verify_gpx_recovery_verification.py
+- verify_map_region_geometry_cache.py
+- verify_offline_map_architecture.py
+- verify_satellite_freshness_presentation.py
+- verify_text_contrast.py
+- verify_tracking_gga_snapshot.py
+- verify_tracking_position_snapshot.py
+- verify_tracking_receiver_dop_snapshot.py
+- verify_tracking_satellite_snapshot.py
+- verify_ui_accessibility.py
+
+3. Compteurs de contrôles spécialisés
+- Audit Android : 23 XML / 100 sources Java.
+- Audit cartographique : 124 fichiers ; architecture vectorielle locale, sans moteur raster.
+- Accessibilité/adaptation : 112 contrôles statiques réussis.
+- Politique de sauvegarde : 19 contrôles statiques réussis.
+- Géométrie cartographique préparée/cache : 16 contrôles statiques réussis.
+- Contrats texte : ratios des jetons ciblés >= 4,5:1 sur les surfaces claires et sombres vérifiées.
+- Contrats GPX/récupération : 8 contrôles réussis.
+- Contrats GNSS : position, GSA, GGA, satellites, cycle de vie, diagnostics et fraîcheur réussis.
+- python3 -m py_compile tools/*.py : réussi.
+
+4. Différentiel et archives
+- Base MAJ25 : 434 fichiers.
+- Projet MAJ26 : 446 fichiers.
+- Fichiers ajoutés : 12.
+- Fichiers modifiés : 25.
+- Fichiers supprimés : 0.
+- Correctif : 37 fichiers.
+- La reconstruction du projet complet à partir de MAJ25 + correctif a été comparée fichier par fichier et doit être égale octet pour octet.
+
+5. Limites explicites
+Aucune compilation Android, Gradle, assembleDebug, lintDebug, ADB, émulateur, test instrumenté ou test sur appareil n'a été exécuté par l'assistant.
+La compilation Android et Android Lint de MAJ26 doivent être validés par GitHub Actions par l'utilisateur.
+TalkBack, Switch Access, grandes tailles de police, appareils pliables/multifenêtres, sauvegardes/transferts OEM réels, changement de thème pendant un suivi et profilage GPU/mémoire des Path restent à tester sur appareils.
+La politique de sauvegarde de la candidate exclut les domaines privés de l'application et les préférences des sauvegardes/transferts Android. Les documents GPX/CSV publiés via SAF externe restent soumis à la politique du fournisseur choisi. L'export explicite demeure le moyen de transfert sous le contrôle de GPS-Test.

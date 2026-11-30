@@ -48,6 +48,19 @@ public final class ThemeMode {
             this.label = label;
         }
 
+        /**
+         * Mappe le choix métier vers les constantes AppCompat fournies par
+         * l'appelant. Cette méthode reste pure et testable sans AndroidX.
+         */
+        public int toDelegateMode(int followSystem, int light, int dark) {
+            switch (this) {
+                case LIGHT: return light;
+                case DARK: return dark;
+                case SYSTEM:
+                default: return followSystem;
+            }
+        }
+
         /** Vrai pour le mode qui ne force rien. */
         public boolean isSystem() {
             return this == SYSTEM;

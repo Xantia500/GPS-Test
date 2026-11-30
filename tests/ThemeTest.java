@@ -9,9 +9,8 @@ package com.example.gpstest;
  *
  * ThemeManager contient deux choses de nature très différente :
  *
- *   1. une RÈGLE PURE (quel mode correspond à quel identifiant, comment
- *      interpréter une valeur absente) — testable ici ;
- *   2. des EFFETS Android (updateConfiguration, resources) — non testables
+ *   1. des RÈGLES PURES (mode persistant et correspondance AppCompat) — testables ici ;
+ *   2. des EFFETS Android (AppCompatDelegate et Resources) — non testables
  *      hors appareil.
  *
  * Le bug le plus probable d'un sélecteur de thème n'est pas dans l'effet,
@@ -95,6 +94,14 @@ public class ThemeTest {
 
         ok(ThemeMode.Mode.values()[0] == ThemeMode.Mode.SYSTEM,
                 "SYSTEM est le PREMIER : c'est le défaut proposé à l'utilisateur");
+
+        // Le choix métier doit toujours se mapper vers le mode AppCompat fourni.
+        ok(ThemeMode.Mode.SYSTEM.toDelegateMode(-1, 1, 2) == -1,
+                "SYSTEM -> MODE_NIGHT_FOLLOW_SYSTEM");
+        ok(ThemeMode.Mode.LIGHT.toDelegateMode(-1, 1, 2) == 1,
+                "LIGHT -> MODE_NIGHT_NO");
+        ok(ThemeMode.Mode.DARK.toDelegateMode(-1, 1, 2) == 2,
+                "DARK -> MODE_NIGHT_YES");
 
         // ============================================================
         section("Presets de destination : identifiants stables");

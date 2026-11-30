@@ -8,6 +8,8 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.widget.ScrollView;
+import android.view.View;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.FileProvider;
@@ -32,6 +34,17 @@ public class ExpertActivity extends AppCompatActivity {
     private TextView tvNmea;
     private TextView tvClock7SegLabel;
     private SevenSegmentView clock7seg;
+    private ScrollView scrollMeasurements;
+    private ScrollView scrollNmea;
+    private View panelMeasurements;
+    private View panelNmea;
+    private Button btnExpertTabMeasurements;
+    private Button btnExpertTabNmea;
+    private boolean expertDualPane;
+    private int activeExpertPanel;
+    private static final String STATE_EXPERT_PANEL = "expert_panel";
+    private static final String STATE_MEASUREMENTS_SCROLL = "expert_measurements_scroll";
+    private static final String STATE_NMEA_SCROLL = "expert_nmea_scroll";
     private Button btnLog;
     private Button btnClear;
     private Button btnSave;
@@ -57,10 +70,16 @@ public class ExpertActivity extends AppCompatActivity {
                 // Les âges de réception doivent continuer à évoluer même si
                 // le GNSS devient silencieux : rafraîchir le panneau Expert
                 // à 1 Hz sans déplacer le lecteur dans son texte défilant.
-                int previousScrollY = tvMeasurements != null ? tvMeasurements.getScrollY() : 0;
+                int previousMeasurementsY = scrollMeasurements != null
+                        ? scrollMeasurements.getScrollY() : 0;
+                int previousNmeaY = scrollNmea != null ? scrollNmea.getScrollY() : 0;
                 renderState();
-                if (tvMeasurements != null) {
-                    tvMeasurements.post(() -> tvMeasurements.scrollTo(0, previousScrollY));
+                if (scrollMeasurements != null) {
+                    scrollMeasurements.post(() ->
+                            scrollMeasurements.scrollTo(0, previousMeasurementsY));
+                }
+                if (scrollNmea != null) {
+                    scrollNmea.post(() -> scrollNmea.scrollTo(0, previousNmeaY));
                 }
                 ui.postDelayed(this, 1000L);
             }
@@ -79,6 +98,13 @@ public class ExpertActivity extends AppCompatActivity {
         tvNmea = findViewById(R.id.tvNmea);
         tvClock7SegLabel = findViewById(R.id.tvClock7Seg);
         clock7seg = findViewById(R.id.clock7seg);
+        scrollMeasurements = findViewById(R.id.scrollMeasurements);
+        scrollNmea = findViewById(R.id.scrollNmea);
+        panelMeasurements = findViewById(R.id.panelMeasurements);
+        panelNmea = findViewById(R.id.panelNmea);
+        btnExpertTabMeasurements = findViewById(R.id.btnExpertTabMeasurements);
+        btnExpertTabNmea = findViewById(R.id.btnExpertTabNmea);
+        expertDualPane = getResources().getBoolean(R.bool.expert_dual_pane);
         btnLog = findViewById(R.id.btnLog);
         btnClear = findViewById(R.id.btnClear);
         btnSave = findViewById(R.id.btnSave);
@@ -90,8 +116,6 @@ public class ExpertActivity extends AppCompatActivity {
         cbCsvNmea = findViewById(R.id.cbCsvNmea);
         cbFullTracking = findViewById(R.id.cbFullTracking);
 
-        tvMeasurements.setMovementMethod(new android.text.method.ScrollingMovementMethod());
-        tvNmea.setMovementMethod(new android.text.method.ScrollingMovementMethod());
         tvClock7SegLabel.setText("Horloge 7 segments — " + TimeZone.getDefault().getID());
 
         // Les options sont lues depuis le même fichier de préférences que le
@@ -124,8 +148,53 @@ public class ExpertActivity extends AppCompatActivity {
             state.clearExpertNmeaLines();
             renderState();
         });
+        btnExpertTabMeasurements.setOnClickListener(v -> showExpertPanel(0));
+        btnExpertTabNmea.setOnClickListener(v -> showExpertPanel(1));
+
+        if (expertDualPane) {
+            btnExpertTabMeasurements.setVisibility(View.GONE);
+            btnExpertTabNmea.setVisibility(View.GONE);
+            panelMeasurements.setVisibility(View.VISIBLE);
+            panelNmea.setVisibility(View.VISIBLE);
+        } else {
+            activeExpertPanel = savedInstanceState == null ? 0
+                    : Math.max(0, Math.min(1, savedInstanceState.getInt(STATE_EXPERT_PANEL, 0)));
+            showExpertPanel(activeExpertPanel);
+        }
+        if (savedInstanceState != null) {
+            final int measurementsY = Math.max(0, savedInstanceState.getInt(STATE_MEASUREMENTS_SCROLL, 0));
+            final int nmeaY = Math.max(0, savedInstanceState.getInt(STATE_NMEA_SCROLL, 0));
+            scrollMeasurements.post(() -> scrollMeasurements.scrollTo(0, measurementsY));
+            scrollNmea.post(() -> scrollNmea.scrollTo(0, nmeaY));
+        }
 
         renderState();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        outState.putInt(STATE_EXPERT_PANEL, activeExpertPanel);
+        outState.putInt(STATE_MEASUREMENTS_SCROLL,
+                scrollMeasurements == null ? 0 : scrollMeasurements.getScrollY());
+        outState.putInt(STATE_NMEA_SCROLL, scrollNmea == null ? 0 : scrollNmea.getScrollY());
+        super.onSaveInstanceState(outState);
+    }
+
+    private void showExpertPanel(int panel) {
+        activeExpertPanel = panel == 1 ? 1 : 0;
+        if (expertDualPane || panelMeasurements == null || panelNmea == null) return;
+        panelMeasurements.setVisibility(activeExpertPanel == 0 ? View.VISIBLE : View.GONE);
+        panelNmea.setVisibility(activeExpertPanel == 1 ? View.VISIBLE : View.GONE);
+        btnExpertTabMeasurements.setSelected(activeExpertPanel == 0);
+        btnExpertTabNmea.setSelected(activeExpertPanel == 1);
+        btnExpertTabMeasurements.setContentDescription(
+                getString(R.string.expert_tab_accessibility, getString(R.string.section_measurements),
+                        activeExpertPanel == 0 ? getString(R.string.accessibility_selected)
+                                : getString(R.string.accessibility_not_selected)));
+        btnExpertTabNmea.setContentDescription(
+                getString(R.string.expert_tab_accessibility, getString(R.string.section_nmea),
+                        activeExpertPanel == 1 ? getString(R.string.accessibility_selected)
+                                : getString(R.string.accessibility_not_selected)));
     }
 
     @Override

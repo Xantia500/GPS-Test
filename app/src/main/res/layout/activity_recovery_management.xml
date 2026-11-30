@@ -27,23 +27,25 @@
         <Button
             android:id="@+id/btnRefreshRetention"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
+            android:layout_height="48dp"
             android:minWidth="92dp"
             android:text="@string/retention_refresh"
             android:textColor="@color/gps_text_success"
             android:textSize="11sp"
-            android:backgroundTint="@color/gps_card" />
+            android:backgroundTint="@color/gps_card" android:minHeight="48dp"
+    />
 
         <Button
             android:id="@+id/btnCloseRetention"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
+            android:layout_height="48dp"
             android:layout_marginStart="4dp"
             android:minWidth="78dp"
             android:text="@string/btn_close"
             android:textColor="@color/gps_text"
             android:textSize="11sp"
-            android:backgroundTint="@color/gps_card" />
+            android:backgroundTint="@color/gps_card" android:minHeight="48dp"
+    />
     </LinearLayout>
 
     <TextView

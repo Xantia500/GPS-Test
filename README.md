@@ -1524,3 +1524,17 @@ Les sources restent distinctes : nombre annoncé par GGA différent de `usedInFi
 Validation de préparation : **57 suites JVM / 1 862 assertions / 0 échec** ; audit Android statique 18 XML / 98 Java ; audit cartographique 117 fichiers ; tous les contrats GPX/récupération et les gardes R4.1 à R4.6 réussis. L'utilisateur a confirmé la compilation GitHub de R4.2 ; la compilation Android et Android Lint du lot intégré R4.3–R4.6 restent à confirmer par GitHub Actions. L'assistant n'a exécuté aucune tâche Gradle/Android.
 
 Détails : `docs/LOT-8C-R4-3-A-4-6-COHERENCE-GNSS-2026-11-30.md` et `docs/DOSSIER-REPRISE-ULTRA-EXHAUSTIF-2026-11-30-MAJ19.md`.
+
+## LOT 8C-R4.13 à R4.15 — accessibilité, adaptation, confidentialité et rendu
+
+- Cibles tactiles XML et boutons dynamiques alignés sur 48 dp ; écran principal organisé en rangées distinctes.
+- Écran Expert adapté : onglets Mesures/NMEA sur téléphone, double panneau à partir de `sw600dp`, textes sélectionnables et défilement indépendant.
+- Vues Canvas `SkyView`, `CompassView`, `SevenSegmentView` et `MapRegionSelectionView` exposées à l'accessibilité avec descriptions textuelles ; la sélection cartographique conserve une liste accessible.
+- Thème jour/nuit centralisé par `AppCompatDelegate`; les six Activities qui l'appliquent étendent `AppCompatActivity`.
+- Politique privacy-first : `allowBackup=false` et exclusions explicites de tous les domaines privés de l'application pour cloud, transfert appareil-à-appareil et transfert cross-platform. Les préférences, registres, copies app-specific et cartes locales ne sont pas restaurés automatiquement. Les documents GPX/CSV publiés via SAF externe restent gérés par le fournisseur de stockage et sa propre politique.
+- Les emprises circulaires et les `Path` Mercator des frontières `.poly` sont maintenant préparés sur `boundaryWorker` dans `PreparedGeometry` avant `ui.post()`. `onDraw()` réutilise le cache par identité et applique pan/zoom sans construire les chemins. La préparation reçoit aussi le token d'annulation et s'interrompt par blocs afin qu'un ancien dossier ne monopolise pas le worker.
+- Limites de frontières conservées : 160 polygones, 180 000 points et 8 Mio cumulés.
+- Contrôles CI : `verify_ui_accessibility.py` (112), `verify_backup_policy.py` (19) et `verify_map_region_geometry_cache.py` (16).
+
+Validation locale après les derniers changements : **60 suites JVM / 1 939 assertions / 0 échec** ; 22 scripts `verify_*.py` passés individuellement ; audit Android 23 XML / 100 Java ; cartographie 124 fichiers ; huit contrats GPX/récupération réussis. La compilation Android et Android Lint de cette candidate doivent être validés par GitHub Actions ; aucun résultat de build Android local n'est revendiqué. Voir `docs/LOT-8C-R4-13-R4-15-ACCESSIBILITE-ADAPTATION-CONFIDENTIALITE-RENDU-2026-11-30.md`.
+

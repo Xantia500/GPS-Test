@@ -358,4 +358,15 @@
         <item quantity="one">%1$d jour</item>
         <item quantity="other">%1$d jours</item>
     </plurals>
+
+    <!-- Accessibilité des vues dessinées et navigation Expert. -->
+    <string name="sky_view_accessibility_empty">Vue du ciel GNSS. Aucun satellite actuellement disponible. Les repères cardinaux et les cercles indiquent l’orientation et l’élévation.</string>
+    <string name="sky_view_accessibility_summary">Vue du ciel GNSS : %1$d satellites affichés, dont %2$d utilisés dans le calcul du fix. Les détails individuels restent disponibles dans la liste des satellites.</string>
+    <string name="expert_clock_accessibility">Heure affichée : %1$s.</string>
+    <string name="expert_tab_accessibility">Onglet %1$s, %2$s.</string>
+    <string name="accessibility_selected">sélectionné</string>
+    <string name="accessibility_not_selected">non sélectionné</string>
+    <string name="region_map_accessibility_empty">Carte de sélection géographique. Aucune frontière disponible. Utilisez la liste accessible des régions située sous la carte.</string>
+    <string name="region_map_accessibility_summary">Carte de sélection géographique : %1$d régions visibles. Vous pouvez explorer la carte au toucher. La liste accessible des régions située sous la carte permet également de parcourir et sélectionner les entrées.</string>
+    <string name="region_map_accessibility_selected">Carte de sélection géographique : %1$s sélectionnée. La liste accessible des régions située sous la carte permet également de parcourir les entrées.</string>
 </resources>

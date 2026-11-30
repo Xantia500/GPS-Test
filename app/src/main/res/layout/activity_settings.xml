@@ -37,7 +37,8 @@
                 android:layout_height="wrap_content"
                 android:text="@string/units_metric"
                 android:textColor="@color/gps_text"
-                android:textSize="14sp" />
+                android:textSize="14sp" android:minHeight="48dp"
+    />
 
             <RadioButton
                 android:id="@+id/rbUnitsImperial"
@@ -45,7 +46,8 @@
                 android:layout_height="wrap_content"
                 android:text="@string/units_imperial"
                 android:textColor="@color/gps_text"
-                android:textSize="14sp" />
+                android:textSize="14sp" android:minHeight="48dp"
+    />
 
             <RadioButton
                 android:id="@+id/rbUnitsNautical"
@@ -53,7 +55,8 @@
                 android:layout_height="wrap_content"
                 android:text="@string/units_nautical"
                 android:textColor="@color/gps_text"
-                android:textSize="14sp" />
+                android:textSize="14sp" android:minHeight="48dp"
+    />
         </RadioGroup>
 
         <!-- ══════════ ALERTES VOCALES (v5.6) ══════════ -->
@@ -75,7 +78,8 @@
             android:layout_height="wrap_content"
             android:text="@string/settings_voice_toggle"
             android:textColor="@color/gps_text"
-            android:textSize="14sp" />
+            android:textSize="14sp" android:minHeight="48dp"
+    />
 
         <TextView
             android:id="@+id/tvVoiceDesc"
@@ -111,8 +115,9 @@
             <Spinner
                 android:id="@+id/spVoiceRepeat"
                 android:layout_width="match_parent"
-                android:layout_height="44dp"
-                android:backgroundTint="@color/gps_green_dim" />
+                android:layout_height="48dp"
+                android:backgroundTint="@color/gps_green_dim" android:minHeight="48dp"
+    />
 
             <TextView
                 android:layout_width="match_parent"
@@ -125,8 +130,9 @@
             <Spinner
                 android:id="@+id/spVoiceMax"
                 android:layout_width="match_parent"
-                android:layout_height="44dp"
-                android:backgroundTint="@color/gps_green_dim" />
+                android:layout_height="48dp"
+                android:backgroundTint="@color/gps_green_dim" android:minHeight="48dp"
+    />
 
             <CheckBox
                 android:id="@+id/cbVoiceRecovery"
@@ -135,7 +141,8 @@
                 android:paddingTop="8dp"
                 android:text="@string/settings_voice_recovery"
                 android:textColor="@color/gps_text"
-                android:textSize="14sp" />
+                android:textSize="14sp" android:minHeight="48dp"
+    />
         </LinearLayout>
 
         <!-- ══════════ MODE (v5.11) ══════════ -->
@@ -154,8 +161,9 @@
         <Spinner
             android:id="@+id/spTrackMode"
             android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:backgroundTint="@color/gps_green_dim" />
+            android:layout_height="48dp"
+            android:backgroundTint="@color/gps_green_dim" android:minHeight="48dp"
+    />
 
         <TextView
             android:id="@+id/tvModeSummary"
@@ -201,8 +209,9 @@
         <Spinner
             android:id="@+id/spMinDistance"
             android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:backgroundTint="@color/gps_green_dim" />
+            android:layout_height="48dp"
+            android:backgroundTint="@color/gps_green_dim" android:minHeight="48dp"
+    />
 
         <TextView
             android:layout_width="match_parent"
@@ -216,8 +225,9 @@
         <Spinner
             android:id="@+id/spMinTime"
             android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:backgroundTint="@color/gps_green_dim" />
+            android:layout_height="48dp"
+            android:backgroundTint="@color/gps_green_dim" android:minHeight="48dp"
+    />
 
         <TextView
             android:layout_width="match_parent"
@@ -248,7 +258,8 @@
             android:layout_height="wrap_content"
             android:text="@string/mode_pp_enabled"
             android:textColor="@color/gps_text"
-            android:textSize="13sp" />
+            android:textSize="13sp" android:minHeight="48dp"
+    />
 
         <TextView
             android:id="@+id/tvPpTolerance"
@@ -262,8 +273,9 @@
         <Spinner
             android:id="@+id/spPpTolerance"
             android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:backgroundTint="@color/gps_green_dim" />
+            android:layout_height="48dp"
+            android:backgroundTint="@color/gps_green_dim" android:minHeight="48dp"
+    />
 
 
         <!-- ══════════ APPARENCE (v5.5) ══════════ -->
@@ -291,7 +303,8 @@
                 android:layout_height="wrap_content"
                 android:text="@string/theme_system"
                 android:textColor="@color/gps_text"
-                android:textSize="14sp" />
+                android:textSize="14sp" android:minHeight="48dp"
+    />
 
             <TextView
                 android:id="@+id/tvThemeSystemDesc"
@@ -308,7 +321,8 @@
                 android:layout_height="wrap_content"
                 android:text="@string/theme_light"
                 android:textColor="@color/gps_text"
-                android:textSize="14sp" />
+                android:textSize="14sp" android:minHeight="48dp"
+    />
 
             <TextView
                 android:id="@+id/tvThemeLightDesc"
@@ -325,7 +339,8 @@
                 android:layout_height="wrap_content"
                 android:text="@string/theme_dark"
                 android:textColor="@color/gps_text"
-                android:textSize="14sp" />
+                android:textSize="14sp" android:minHeight="48dp"
+    />
 
             <TextView
                 android:id="@+id/tvThemeDarkDesc"
@@ -360,7 +375,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:textColor="@color/gps_text"
-                android:textSize="14sp" />
+                android:textSize="14sp" android:minHeight="48dp"
+    />
 
             <TextView
                 android:id="@+id/tvContinueDesc"
@@ -376,7 +392,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:textColor="@color/gps_text"
-                android:textSize="14sp" />
+                android:textSize="14sp" android:minHeight="48dp"
+    />
 
             <TextView
                 android:id="@+id/tvKeepOnDesc"
@@ -392,7 +409,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:textColor="@color/gps_text"
-                android:textSize="14sp" />
+                android:textSize="14sp" android:minHeight="48dp"
+    />
 
             <TextView
                 android:id="@+id/tvSuspendDesc"
@@ -438,7 +456,8 @@
                 android:layout_height="wrap_content"
                 android:text="GPX 1.1"
                 android:textColor="@color/gps_text"
-                android:textSize="14sp" />
+                android:textSize="14sp" android:minHeight="48dp"
+    />
 
             <TextView
                 android:id="@+id/tvGpx11Desc"
@@ -455,7 +474,8 @@
                 android:layout_height="wrap_content"
                 android:text="GPX 1.0"
                 android:textColor="@color/gps_text"
-                android:textSize="14sp" />
+                android:textSize="14sp" android:minHeight="48dp"
+    />
 
             <TextView
                 android:id="@+id/tvGpx10Desc"
@@ -511,7 +531,8 @@
                 android:layout_height="wrap_content"
                 android:text="@string/dest_preset_download"
                 android:textColor="@color/gps_text"
-                android:textSize="14sp" />
+                android:textSize="14sp" android:minHeight="48dp"
+    />
 
             <RadioButton
                 android:id="@+id/rbDestDocuments"
@@ -519,7 +540,8 @@
                 android:layout_height="wrap_content"
                 android:text="@string/dest_preset_documents"
                 android:textColor="@color/gps_text"
-                android:textSize="14sp" />
+                android:textSize="14sp" android:minHeight="48dp"
+    />
 
             <RadioButton
                 android:id="@+id/rbDestApp"
@@ -527,7 +549,8 @@
                 android:layout_height="wrap_content"
                 android:text="@string/dest_preset_app"
                 android:textColor="@color/gps_text"
-                android:textSize="14sp" />
+                android:textSize="14sp" android:minHeight="48dp"
+    />
         </RadioGroup>
 
         <Button
@@ -538,7 +561,8 @@
             android:text="@string/dest_choose_other"
             android:backgroundTint="@color/gps_card"
             android:textColor="@color/gps_text"
-            android:textSize="12sp" />
+            android:textSize="12sp" android:minHeight="48dp"
+    />
 
         <TextView
             style="@style/SectionTitle"
@@ -577,7 +601,8 @@
             android:text="@string/btn_share_latest"
             android:backgroundTint="@color/gps_green_dim"
             android:textColor="@color/gps_text"
-            android:textSize="12sp" />
+            android:textSize="12sp" android:minHeight="48dp"
+    />
 
         <TextView
             android:layout_width="match_parent"
@@ -595,7 +620,8 @@
             android:text="@string/btn_manage_recovered"
             android:backgroundTint="@color/gps_card"
             android:textColor="@color/gps_text_success"
-            android:textSize="12sp" />
+            android:textSize="12sp" android:minHeight="48dp"
+    />
 
         <TextView
             style="@style/SectionTitle"
@@ -621,7 +647,8 @@
                 android:layout_height="wrap_content"
                 android:text="@string/compass_north_magnetic"
                 android:textColor="@color/gps_text"
-                android:textSize="14sp" />
+                android:textSize="14sp" android:minHeight="48dp"
+    />
 
             <RadioButton
                 android:id="@+id/rbNorthTrue"
@@ -629,7 +656,8 @@
                 android:layout_height="wrap_content"
                 android:text="@string/compass_north_true"
                 android:textColor="@color/gps_text"
-                android:textSize="14sp" />
+                android:textSize="14sp" android:minHeight="48dp"
+    />
         </RadioGroup>
 
         <TextView
@@ -657,6 +685,7 @@
             android:layout_marginTop="16dp"
             android:text="@string/btn_close"
             android:backgroundTint="@color/gps_card"
-            android:textColor="@color/gps_text" />
+            android:textColor="@color/gps_text" android:minHeight="48dp"
+    />
     </LinearLayout>
 </ScrollView>

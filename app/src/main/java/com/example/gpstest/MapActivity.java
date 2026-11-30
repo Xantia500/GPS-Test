@@ -1,6 +1,6 @@
 package com.example.gpstest;
 
-import android.app.Activity;
+import androidx.appcompat.app.AppCompatActivity;
 import android.content.Intent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -66,7 +66,7 @@ import java.util.concurrent.Executors;
  * → Une Polyline PAR SEGMENT. Elles ne se rejoignent pas visuellement, et
  *   c'est correct : il n'y a pas eu de déplacement mesuré.
  */
-public class MapActivity extends Activity {
+public class MapActivity extends AppCompatActivity {
 
     private static final int REQ_OPEN_GPX = 4401;
     private static final int REQ_OFFLINE_MAPS = 4402;
