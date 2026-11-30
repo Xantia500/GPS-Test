@@ -3360,7 +3360,9 @@ public class TrackingService extends Service {
                             "Événement de mesures GNSS ignoré après erreur de traitement", error);
                     state.setRawCsvStatus("Un événement de mesures GNSS a été ignoré après une erreur de traitement.");
                     state.setRawCsvError(error.getClass().getSimpleName());
-                    state.notifyChanged();
+                    // Ne jamais notifier directement depuis l'Executor GNSS :
+                    // les listeners d'Activity touchent des vues Android.
+                    // Le finally publie déjà un rafraîchissement coalescé sur ui.
                 } finally {
                     state.recordMeasurementProcessingDuration(Math.max(0L,
                             android.os.SystemClock.elapsedRealtimeNanos() - startedNanos));

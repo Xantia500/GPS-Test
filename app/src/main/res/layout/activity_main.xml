@@ -19,7 +19,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="@string/status_waiting"
-            android:textColor="@color/gps_green"
+            android:textColor="@color/gps_text_success"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -63,7 +63,7 @@
                 android:gravity="center"
                 android:maxLines="1"
                 android:fontFamily="monospace"
-                android:textColor="@color/gps_green"
+                android:textColor="@color/gps_text_success"
                 android:textSize="11sp"
                 android:textStyle="bold"
                 android:paddingEnd="6dp" />
@@ -113,11 +113,10 @@
     </LinearLayout>
 
     <!--
-      Note affichée UNIQUEMENT quand une session enregistre et que la
-      réception n'est pas valide. Sans elle, l'utilisateur voit une trace
-      « en cours » et une position grisée : il peut croire que
-      l'enregistrement continue. C'est le malentendu le plus coûteux de
-      l'application — une trace à laquelle on ne peut pas se fier.
+      Note d'état : la dernière position valide reste lisible à contraste
+      normal, mais son ancienneté et son absence de validité actuelle sont
+      explicitement annoncées. En cours d'enregistrement, la note précise
+      également qu'aucun point GPX n'est ajouté tant que le fix n'est pas valide.
     -->
     <TextView
         android:id="@+id/tvSignalNote"
@@ -127,7 +126,7 @@
         android:paddingEnd="10dp"
         android:paddingBottom="4dp"
         android:text="@string/signal_relost_hint"
-        android:textColor="@color/gps_warn"
+        android:textColor="@color/gps_text_warning"
         android:textSize="12sp"
         android:visibility="gone" />
 
@@ -148,7 +147,7 @@
             android:text="@string/menu_map"
             android:textSize="11sp"
             android:backgroundTint="@color/gps_card"
-            android:textColor="@color/gps_green" />
+            android:textColor="@color/gps_text_success" />
 
         <Button
             android:id="@+id/btnAgps"
@@ -158,7 +157,7 @@
             android:text="@string/btn_agps"
             android:textSize="11sp"
             android:backgroundTint="@color/gps_card"
-            android:textColor="@color/gps_amber" />
+            android:textColor="@color/gps_text_warning" />
 
         <Button
             android:id="@+id/btnGpx"
@@ -169,7 +168,7 @@
             android:text="@string/btn_gpx_start"
             android:textSize="11sp"
             android:backgroundTint="@color/gps_card"
-            android:textColor="@color/gps_green" />
+            android:textColor="@color/gps_text_success" />
 
         <Button
             android:id="@+id/btnSettings"
@@ -191,7 +190,7 @@
             android:text="@string/btn_expert"
             android:textSize="11sp"
             android:backgroundTint="@color/gps_card"
-            android:textColor="@color/gps_red" />
+            android:textColor="@color/gps_text_error" />
     </LinearLayout>
 
     <!-- Reprise explicite des récupérations/publications SAF restées en attente. -->
@@ -213,7 +212,7 @@
             android:layout_weight="1"
             android:maxLines="5"
             android:ellipsize="end"
-            android:textColor="@color/gps_warn"
+            android:textColor="@color/gps_text_warning"
             android:textSize="11sp"
             android:paddingEnd="8dp" />
 
@@ -225,7 +224,7 @@
             android:text="@string/btn_gpx_recovery_retry"
             android:textSize="11sp"
             android:backgroundTint="@color/gps_card"
-            android:textColor="@color/gps_green" />
+            android:textColor="@color/gps_text_success" />
     </LinearLayout>
 
     <ScrollView
@@ -255,8 +254,8 @@
               de trois minutes.
 
               Pourquoi regrouper au lieu de vider chaque champ : la dernière
-              valeur connue reste lisible, mais visiblement inerte. C'est plus
-              utile que des « — » partout : on sait encore où on était.
+              valeur connue reste lisible à contraste normal. Son statut non
+              actuel est communiqué dans tvSignalNote, avec un âge monotone.
             -->
             <LinearLayout
                 android:id="@+id/grpPosition"
@@ -312,6 +311,15 @@
                 <TextView android:id="@+id/tvSats" style="@style/Value" />
             </LinearLayout>
 
+            <TextView
+                android:id="@+id/tvSatelliteStatusNote"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:textColor="@color/gps_text_warning"
+                android:textSize="11sp"
+                android:visibility="gone" />
+
             <LinearLayout style="@style/Row">
                 <TextView style="@style/Label" android:text="@string/label_bands" />
                 <TextView android:id="@+id/tvBands" style="@style/Value" />
@@ -322,7 +330,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:textColor="@color/gps_amber"
+                android:textColor="@color/gps_text_warning"
                 android:textSize="11sp"
                 android:text="@string/band_detecting" />
 

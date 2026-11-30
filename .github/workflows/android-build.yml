@@ -94,6 +94,15 @@ jobs:
       - name: Verify integrated GNSS R4.7-R4.10 robustness contract
         run: python3 tools/verify_gnss_r47_r410.py
 
+      - name: Verify GNSS callback UI notifications are dispatched on main thread
+        run: python3 tools/verify_gnss_ui_dispatch.py
+
+      - name: Verify satellite freshness and historical display contract
+        run: python3 tools/verify_satellite_freshness_presentation.py
+
+      - name: Verify accessible semantic text color contrast
+        run: python3 tools/verify_text_contrast.py
+
       - name: JVM regression tests
         run: bash tools/run_jvm_tests.sh
 

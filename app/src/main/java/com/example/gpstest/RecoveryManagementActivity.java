@@ -218,7 +218,7 @@ public final class RecoveryManagementActivity extends AppCompatActivity {
         cardParams.setMargins(dp(10), 0, dp(10), dp(10));
         card.setLayoutParams(cardParams);
 
-        addLine(card, entry.displayName, 16, color(R.color.gps_green), true, false);
+        addLine(card, entry.displayName, 16, color(R.color.gps_text_success), true, false);
         addLine(card, getString(R.string.retention_local_copy, entry.recoveredName),
                 12, color(R.color.gps_text), true, false);
         addLine(card, getString(R.string.retention_source_file, entry.sourceName),
@@ -230,19 +230,19 @@ public final class RecoveryManagementActivity extends AppCompatActivity {
                         formatDateTime(entry.publishedAtMs), ageText(row.ageDays)),
                 12, color(R.color.gps_text), false, false);
         addLine(card, retentionDeadlineText(row), 12,
-                row.isReadyForExplicitReview() ? color(R.color.gps_amber) : color(R.color.gps_text),
+                row.isReadyForExplicitReview() ? color(R.color.gps_text_warning) : color(R.color.gps_text),
                 true, false);
         addLine(card, getString(R.string.retention_file_size, formatBytes(entry.recoveredLengthBytes)),
                 12, color(R.color.gps_text), false, false);
         addLine(card, localCopyText(row.localCopyState), 12,
-                row.isLocalCopyConsistentByLength() ? color(R.color.gps_green) : color(R.color.gps_amber),
+                row.isLocalCopyConsistentByLength() ? color(R.color.gps_text_success) : color(R.color.gps_text_warning),
                 true, false);
         int permissionLabel = safPermissionLabel(display.safPermissionState);
         boolean fullPermission = display.safPermissionState
                 == GpxRecoveryVerifier.PermissionState.GRANTED;
         addLine(card, getString(R.string.retention_saf_verification,
                         getString(permissionLabel)),
-                12, fullPermission ? color(R.color.gps_green) : color(R.color.gps_amber),
+                12, fullPermission ? color(R.color.gps_text_success) : color(R.color.gps_text_warning),
                 false, false);
         addLine(card, getString(display.isCurrentDestination
                 ? R.string.retention_destination_current
@@ -268,7 +268,7 @@ public final class RecoveryManagementActivity extends AppCompatActivity {
 
         Button verifyButton = new Button(this);
         verifyButton.setText(R.string.retention_verify_now);
-        verifyButton.setTextColor(color(R.color.gps_green));
+        verifyButton.setTextColor(color(R.color.gps_text_success));
         verifyButton.setTextSize(11);
         verifyButton.setMinHeight(dp(40));
         verifyButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(

@@ -616,7 +616,11 @@ public final class TrackingState {
         listeners.remove(l);
     }
 
-    /** Notifie l'UI. Toujours appelé sur le thread principal par le service. */
+    /**
+     * Notifie synchroniquement les listeners sur le thread appelant.
+     * Tout producteur asynchrone doit dispatcher sur le thread principal
+     * avant cet appel si les listeners peuvent manipuler des vues Android.
+     */
     public void notifyChanged() {
         List<Listener> copy;
         synchronized (listeners) {

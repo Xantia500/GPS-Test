@@ -56,7 +56,8 @@ def main() -> int:
         require(forbidden not in service,
                 "aucune publication satellite fractionnée en production : " + forbidden)
     require("final TrackingState.SatelliteSnapshot satellites = state.snapshotSatelliteStatus();" in activity
-            and "renderHud(position, receiverDop, satellites, signalOk, renderElapsedMs);" in activity
+            and "renderHud(position, receiverDop, satellites, signalOk, renderElapsedMs," in activity
+            and "satelliteFreshness);" in activity
             and "satellites.satellites" in activity and "satellites.freshCalculatedDop(" in activity,
             "HUD, compteurs, liste et DOP du rendu partagent le même snapshot")
     require("Verify atomic GNSS satellite status snapshot contract" in workflow

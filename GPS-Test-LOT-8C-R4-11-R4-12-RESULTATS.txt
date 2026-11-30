@@ -1,0 +1,45 @@
+GPS-Test — Résultats LOT 8C-R4.11 / R4.12
+Date : 30 novembre 2026
+Base : LOT 8C-R4.7–R4.10, SHA-256 d052dfb4834e632614d572a2354cf07f7d91d27c8895411b8412519cb42da691
+
+TESTS JVM
+Commande : bash tools/run_jvm_tests.sh
+Résultat : 60 suites, 1 936 assertions réussies, 0 échec.
+
+OUTILLAGE PYTHON
+Commande : python3 -m py_compile tools/*.py
+Résultat : OK.
+
+AUDITS
+- python3 tools/verify_android_project.py
+  OK — 18 XML ; 100 sources Java ; échappements AAPT2 ; références R ; manifeste/permissions/FGS ; SDK.
+- python3 tools/verify_offline_map_architecture.py
+  OK — 119 fichiers ; aucun moteur/fournisseur de tuiles raster ; architecture locale préservée.
+- python3 tools/verify_gnss_ui_dispatch.py
+  OK — catch du callback brut sans notification synchrone ; diagnostic conservé ; finally -> Handler principal coalescé.
+- python3 tools/verify_satellite_freshness_presentation.py
+  OK — cinq états de fraîcheur ; fenêtre dynamique ; note visible ; HUD compact ; dernier fix monotone ; pas d'alpha sur les coordonnées.
+- python3 tools/verify_text_contrast.py
+  OK — tokens sémantiques warning/error/success sur gps_bg et gps_card, en clair et sombre, seuil 4,50:1.
+- python3 tools/verify_tracking_satellite_snapshot.py
+  OK.
+- python3 tools/verify_gnss_lifecycle_diagnostics.py
+  OK.
+- python3 tools/verify_gnss_r47_r410.py
+  OK.
+- Tous les huit scripts tools/verify_gpx_*.py
+  OK — async open, checkpoint, récupération, gestion, publication, rétention, retry, vérification.
+
+RATIOS DE CONTRASTE MESURÉS
+Clair :
+- warning : gps_bg 6,47:1 ; gps_card 5,63:1
+- error   : gps_bg 6,22:1 ; gps_card 5,41:1
+- success : gps_bg 7,48:1 ; gps_card 6,52:1
+Sombre :
+- warning : gps_bg 12,46:1 ; gps_card 11,02:1
+- error   : gps_bg 6,47:1 ; gps_card 5,72:1
+- success : gps_bg 8,56:1 ; gps_card 7,57:1
+
+LIMITES
+Aucune compilation Android, tâche Gradle, Android Lint, ADB, émulateur, test instrumenté ou test sur appareil n'a été exécuté par l'assistant. La compilation Android R4.11/R4.12 doit être confirmée par l'utilisateur via GitHub Actions.
+La mesure de contraste couvre uniquement les trois tokens et les deux surfaces communes indiquées ; elle ne vaut pas audit complet de toutes les surfaces et états.

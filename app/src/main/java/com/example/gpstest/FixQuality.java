@@ -505,6 +505,8 @@ public final class FixQuality {
         public final RejectReason lastReject;
         public final long callbackAgeMs;
         public final long ageSinceLastGoodMs;
+        /** Instant monotone auquel ces âges ont été capturés. */
+        public final long snapshotElapsedMs;
         public final long lostForMs;
         public final long transitionCount;
         public final long lastTransitionElapsedMs;
@@ -512,14 +514,16 @@ public final class FixQuality {
 
         private TrackerSnapshot(SignalState signalState, int consecutiveGoodFixes,
                 int lostEpisodes, RejectReason lastReject, long callbackAgeMs,
-                long ageSinceLastGoodMs, long lostForMs, long transitionCount,
-                long lastTransitionElapsedMs, TransitionCause lastTransitionCause) {
+                long ageSinceLastGoodMs, long snapshotElapsedMs, long lostForMs,
+                long transitionCount, long lastTransitionElapsedMs,
+                TransitionCause lastTransitionCause) {
             this.signalState = signalState;
             this.consecutiveGoodFixes = Math.max(0, consecutiveGoodFixes);
             this.lostEpisodes = Math.max(0, lostEpisodes);
             this.lastReject = lastReject == null ? RejectReason.OK : lastReject;
             this.callbackAgeMs = callbackAgeMs;
             this.ageSinceLastGoodMs = ageSinceLastGoodMs;
+            this.snapshotElapsedMs = Math.max(0L, snapshotElapsedMs);
             this.lostForMs = lostForMs;
             this.transitionCount = Math.max(0L, transitionCount);
             this.lastTransitionElapsedMs = Math.max(0L, lastTransitionElapsedMs);
@@ -530,9 +534,18 @@ public final class FixQuality {
         public boolean isOk() { return signalState == SignalState.OK; }
         public boolean isReacquiring() { return signalState == SignalState.REACQUIRING; }
 
+        /** Âge du dernier bon fix recalculé à l'instant monotone du rendu. */
+        public long ageSinceLastGoodAt(long nowElapsedMs) {
+            if (ageSinceLastGoodMs < 0L || snapshotElapsedMs <= 0L
+                    || nowElapsedMs < snapshotElapsedMs) return -1L;
+            long delta = nowElapsedMs - snapshotElapsedMs;
+            if (Long.MAX_VALUE - ageSinceLastGoodMs < delta) return Long.MAX_VALUE;
+            return ageSinceLastGoodMs + delta;
+        }
+
         private static TrackerSnapshot empty() {
             return new TrackerSnapshot(SignalState.NO_SIGNAL, 0, 0,
-                    RejectReason.OK, -1L, -1L, -1L, 0L, 0L, TransitionCause.NONE);
+                    RejectReason.OK, -1L, -1L, 0L, -1L, 0L, 0L, TransitionCause.NONE);
         }
     }
 
@@ -595,7 +608,7 @@ public final class FixQuality {
             long callbackAge = lastCallbackElapsedMs > 0L && nowElapsedMs >= lastCallbackElapsedMs
                     ? nowElapsedMs - lastCallbackElapsedMs : -1L;
             return new TrackerSnapshot(signalState, consecutiveGood, lostEpisodeCount,
-                    lastReject, callbackAge, ageSinceLastGoodMs(nowElapsedMs),
+                    lastReject, callbackAge, ageSinceLastGoodMs(nowElapsedMs), nowElapsedMs,
                     lostForMs(nowElapsedMs), transitionCount, lastTransitionElapsedMs,
                     lastTransitionCause);
         }

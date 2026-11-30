@@ -42,6 +42,9 @@
     <!-- Textes -->
     <color name="gps_text">#FF14261A</color>      <!-- texte principal, presque noir -->
     <color name="gps_text_dim">#FF5A6B5F</color>  <!-- texte secondaire -->
+    <color name="gps_text_warning">#FF8A4B00</color>
+    <color name="gps_text_error">#FFB3261E</color>
+    <color name="gps_text_success">#FF1B5E20</color>
 
     <!--
       JETONS POUR LES VUES DESSINÉES AU CANVAS.

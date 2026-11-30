@@ -499,7 +499,7 @@ public class MapActivity extends Activity {
         btnMapOrientation.setEnabled(available);
         btnMapOrientation.setText(mapHeadingUp ? "Cap en haut" : "Nord en haut");
         btnMapOrientation.setTextColor(getResources().getColor(
-                mapHeadingUp ? R.color.gps_green : R.color.gps_text_dim, getTheme()));
+                mapHeadingUp ? R.color.gps_text_success : R.color.gps_text_dim, getTheme()));
     }
 
     private void updateMapOrientation() {
@@ -533,7 +533,7 @@ public class MapActivity extends Activity {
     private void reflectFollowButton() {
         btnFollow.setText(followMe ? R.string.map_follow_on : R.string.map_follow);
         btnFollow.setTextColor(getResources().getColor(
-                followMe ? R.color.gps_green : R.color.gps_text_dim, getTheme()));
+                followMe ? R.color.gps_text_success : R.color.gps_text_dim, getTheme()));
     }
 
     // ------------------------------------------------------------------

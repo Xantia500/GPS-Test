@@ -254,6 +254,19 @@
     <string name="voice_max_5">5 fois</string>
     <string name="voice_max_10">10 fois</string>
     <string name="voice_max_inf">Sans limite</string>
+    <string name="position_last_known_recording">Dernière position valide il y a %1$d s. Valeur conservée à titre indicatif ; aucun point GPX n\'est ajouté tant que le fix n\'est pas valide.</string>
+    <string name="position_last_known_not_recording">Dernière position valide il y a %1$d s. Valeur conservée à titre indicatif ; elle ne représente pas un fix actuel.</string>
+    <string name="position_last_known_age_unknown">Dernière position connue conservée à titre indicatif ; son âge n\'est pas disponible.</string>
+    <string name="satellite_status_none_value">—</string>
+    <string name="satellite_status_waiting">En attente du premier statut satellite.</string>
+    <string name="satellite_status_stale">Dernier statut satellite reçu il y a %1$d s. Les compteurs, bandes et listes ci-dessous sont historiques.</string>
+    <string name="satellite_status_clock_inconsistent">Horodatage monotone satellite incohérent ; dernières valeurs conservées à titre historique.</string>
+    <string name="satellite_status_freshness_unavailable">Fraîcheur des données satellites indisponible ; dernières valeurs non certifiées actuelles.</string>
+    <string name="hud_sats_none">Sats —</string>
+    <string name="hud_sats_stale">Sats anciens</string>
+    <string name="hud_sats_stale_accessibility">Dernier statut satellite ancien ; consultez la note de fraîcheur dans le panneau satellites.</string>
+    <string name="hud_sats_current_accessibility">%1$d satellites utilisés sur %2$d vus, statut actuel.</string>
+
     <string name="status_signal_lost_long">Signal GPS perdu \u2014 %1$s</string>
     <string name="status_signal_reacquiring">Reprise du signal en cours\u2026 (%1$d/3)</string>
     <string name="status_signal_invalid">Réception invalide : %1$s</string>
@@ -324,7 +337,7 @@
     <!-- Textes PRONONCÉS. Doivent rester courts : ils sont parlés. -->
     <string name="voice_text_loss">Signal GPS perdu.</string>
     <string name="voice_text_recovery">Signal GPS valide.</string>
-    <string name="signal_relost_hint">Aucune position enregistrée tant que la réception n\'est pas rétablie.</string>
+    <string name="signal_relost_hint">Aucun point GPX n\'est ajouté tant qu\'un fix valide n\'est pas disponible.</string>
 
     <!-- ═══════════════ BOUSSOLE (v5.14) ═══════════════ -->
     <string name="compass_section">BOUSSOLE</string>

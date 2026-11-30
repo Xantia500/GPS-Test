@@ -411,7 +411,7 @@
             android:paddingTop="4dp"
             android:paddingBottom="8dp"
             android:text=""
-            android:textColor="@color/gps_amber"
+            android:textColor="@color/gps_text_warning"
             android:textSize="12sp" />
 
         <TextView
@@ -594,7 +594,7 @@
             android:layout_height="wrap_content"
             android:text="@string/btn_manage_recovered"
             android:backgroundTint="@color/gps_card"
-            android:textColor="@color/gps_green"
+            android:textColor="@color/gps_text_success"
             android:textSize="12sp" />
 
         <TextView

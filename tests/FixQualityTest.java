@@ -265,6 +265,13 @@ public class FixQualityTest {
                 "snapshot expose la transition watchdog de manière atomique");
         ok(lostSnapshot.transitionCount >= 2L,
                 "snapshot conserve les transitions d'acquisition puis de perte");
+        ok(lostSnapshot.ageSinceLastGoodAt(lost) == lostSnapshot.ageSinceLastGoodMs,
+                "l'âge du dernier bon fix reste identique à l'instant exact du snapshot");
+        ok(lostSnapshot.ageSinceLastGoodAt(lost + 2_500L)
+                        == lostSnapshot.ageSinceLastGoodMs + 2_500L,
+                "l'âge du dernier bon fix continue de progresser sans nouveau tick du watchdog");
+        ok(lostSnapshot.ageSinceLastGoodAt(lost - 1L) == -1L,
+                "un rendu antérieur au snapshot ne produit pas un âge négatif");
 
         // GPS désactivé : détection accélérée
         FixQuality.Tracker trOff = new FixQuality.Tracker();

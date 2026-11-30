@@ -57,7 +57,7 @@ public class MainActivity extends AppCompatActivity {
     private Button btnToggle, btnReset, btnAgps, btnGpx, btnExpert, btnSettings, btnMap,
             btnRetryRecovery;
     private Spinner spDatum, spSatFilter;
-    private android.view.View rowDest, grpPosition, layoutRecoveryRetry;
+    private android.view.View rowDest, layoutRecoveryRetry;
     private TextView tvRecoveryRetrySummary;
     private final AtomicBoolean recoveryStatusLoading = new AtomicBoolean(false);
     private volatile String recoveryWorkSummary = "";
@@ -67,7 +67,7 @@ public class MainActivity extends AppCompatActivity {
     private volatile int recoveryIntervention;
     private volatile boolean recoveryRecentNotice;
     private boolean lastRecoveryTrackingWanted;
-    private android.widget.TextView tvSignalNote;
+    private android.widget.TextView tvSignalNote, tvSatelliteStatusNote;
     private android.widget.TextView tvHudClock, tvHudFix, tvHudSats, tvHudBattery;
     private TextView tvDest;
     private TextView tvCompassNorth, tvDeclination, tvCompassNote;
@@ -400,8 +400,8 @@ public class MainActivity extends AppCompatActivity {
         spDatum = findViewById(R.id.spDatum);
         spSatFilter = findViewById(R.id.spSatFilter);
         rowDest = findViewById(R.id.rowDest);
-        grpPosition = findViewById(R.id.grpPosition);
         tvSignalNote = findViewById(R.id.tvSignalNote);
+        tvSatelliteStatusNote = findViewById(R.id.tvSatelliteStatusNote);
         tvHudClock = findViewById(R.id.tvHudClock);
         tvHudFix = findViewById(R.id.tvHudFix);
         tvHudSats = findViewById(R.id.tvHudSats);
@@ -802,7 +802,8 @@ public class MainActivity extends AppCompatActivity {
     private void renderHud(TrackingState.PositionSnapshot position,
                            TrackingState.ReceiverDopSnapshot receiverDop,
                            TrackingState.SatelliteSnapshot satellites,
-                           boolean signalOk, long renderElapsedMs) {
+                           boolean signalOk, long renderElapsedMs,
+                           SatelliteStatusPresentation.State satelliteFreshness) {
         if (tvHudClock == null) return;
 
         tvHudClock.setText(StatusHud.clockLabel(System.currentTimeMillis()));
@@ -817,7 +818,19 @@ public class MainActivity extends AppCompatActivity {
         tvHudFix.setTextColor(getResources().getColor(
                 StatusHud.fixColorRes(receiverFixType, anyFix, altitudeAvailable), getTheme()));
 
-        tvHudSats.setText(StatusHud.satsLabel(satellites.used, satellites.seen));
+        if (satelliteFreshness == SatelliteStatusPresentation.State.CURRENT) {
+            tvHudSats.setText(StatusHud.satsLabel(satellites.used, satellites.seen));
+            tvHudSats.setContentDescription(getString(R.string.hud_sats_current_accessibility,
+                    satellites.used, satellites.seen));
+        } else if (satelliteFreshness == SatelliteStatusPresentation.State.NOT_RECEIVED) {
+            tvHudSats.setText(R.string.hud_sats_none);
+            tvHudSats.setContentDescription(getString(R.string.satellite_status_waiting));
+        } else {
+            tvHudSats.setText(R.string.hud_sats_stale);
+            tvHudSats.setContentDescription(tvSatelliteStatusNote == null
+                    ? getString(R.string.hud_sats_stale_accessibility)
+                    : tvSatelliteStatusNote.getText());
+        }
 
         tvHudBattery.setText(StatusHud.readBattery(this).label());
     }
@@ -833,6 +846,11 @@ public class MainActivity extends AppCompatActivity {
         // Lire l'horloge après la capture : une trame publiée juste avant le
         // snapshot ne peut pas avoir un horodatage monotone postérieur à now.
         final long renderElapsedMs = android.os.SystemClock.elapsedRealtime();
+        final long satelliteMaxAgeMs = GnssAcquisitionConfig.statusFreshnessMs(
+                Prefs.readGnssIntervalMs(this));
+        final SatelliteStatusPresentation.State satelliteFreshness =
+                SatelliteStatusPresentation.classify(satellites, renderElapsedMs,
+                        satelliteMaxAgeMs);
 
         // ── LA BARRE DE STATUT DOIT DIRE POURQUOI, PAS SEULEMENT QUE ────
         //
@@ -880,35 +898,30 @@ public class MainActivity extends AppCompatActivity {
             tvStatus.setText(R.string.status_no_fix);
         }
 
-        // ══════════════════════════════════════════════════════════════
-        // GRISAGE — l'exigence impérative.
-        //
-        // Rien n'est enregistré tant que le signal n'est pas valide (c'est
-        // la machine à états qui l'applique). Mais l'AFFICHAGE doit le dire
-        // aussi : une position figée, lisible et non grisée, est un
-        // mensonge. L'utilisateur croirait que sa trace se remplit.
-        //
-        // On utilise l'alpha sur le conteneur des valeurs de position
-        // plutôt que de remplacer chaque texte par « — » : la dernière
-        // valeur connue RESTE visible (utile pour se repérer), mais
-        // visiblement inerte.
-        // ══════════════════════════════════════════════════════════════
-        // GRISAGE — on grise dès que la réception n'est pas valide, qu'on
-        // ait déjà eu un fix ou non. Une position à 200 m de précision
-        // affichée en pleine opacité est un mensonge, même si elle est neuve.
-        renderHud(position, receiverDop, satellites, signalOk, renderElapsedMs);
-
-        float alpha = (running && !signalOk) ? 0.35f : 1.0f;
-        if (grpPosition != null) {
-            grpPosition.setAlpha(alpha);
-        }
-        // Le texte peut être vrai et grisé : on ajoute une ligne qui dit
-        // explicitement que rien ne s'enregistre, pour que l'utilisateur ne
-        // se demande pas si la trace continue « quand même ».
+        // Les dernières coordonnées restent pleinement lisibles. Leur validité
+        // n'est jamais communiquée par une opacité arbitraire : le statut et
+        // l'âge monotone sont exposés explicitement dans la note ci-dessous.
         if (tvSignalNote != null) {
-            boolean showNote = running && !signalOk && state.isRecording();
-            tvSignalNote.setVisibility(showNote ? android.view.View.VISIBLE
-                                                : android.view.View.GONE);
+            boolean showNote = (position.hasFix && !signalOk)
+                    || (running && !signalOk && state.isRecording());
+            if (showNote) {
+                long lastPositionAgeMs = fixStatus.ageSinceLastGoodAt(renderElapsedMs);
+                if (position.hasFix && lastPositionAgeMs >= 0L) {
+                    long ageSeconds = Math.max(1L, lastPositionAgeMs / 1_000L
+                            + (lastPositionAgeMs % 1_000L == 0L ? 0L : 1L));
+                    int message = state.isRecording()
+                            ? R.string.position_last_known_recording
+                            : R.string.position_last_known_not_recording;
+                    tvSignalNote.setText(getString(message, ageSeconds));
+                } else if (position.hasFix) {
+                    tvSignalNote.setText(R.string.position_last_known_age_unknown);
+                } else {
+                    tvSignalNote.setText(R.string.signal_relost_hint);
+                }
+                tvSignalNote.setVisibility(android.view.View.VISIBLE);
+            } else {
+                tvSignalNote.setVisibility(android.view.View.GONE);
+            }
         }
 
         // Position
@@ -937,16 +950,63 @@ public class MainActivity extends AppCompatActivity {
             tvUtm.setText("—"); tvSun.setText("—"); tvMoon.setText("—");
         }
 
-        // Satellites
-        tvSats.setText(String.format(Locale.FRANCE, "%d vus / %d utilisés",
-                satellites.seen, satellites.used));
-        pbSnr.setProgress(Math.round(Utils.snrFraction(satellites.bestCn0) * 100f));
-        tvBands.setText(satellites.bandCounters == null ? "—" : satellites.bandCounters);
-        tvBandSupport.setText(state.getBandSupport() == null
-                ? "Bandes : détection en cours…" : state.getBandSupport());
+        // Satellites : les dernières valeurs restent consultables, mais ne sont
+        // jamais présentées comme actuelles après expiration du même délai que
+        // celui utilisé par TrackingService pour juger un fix.
+        boolean satelliteDataReceived = satellites.elapsedMs > 0L;
+        if (satelliteDataReceived) {
+            tvSats.setText(String.format(Locale.FRANCE, "%d vus / %d utilisés",
+                    satellites.seen, satellites.used));
+            pbSnr.setProgress(Math.round(Utils.snrFraction(satellites.bestCn0) * 100f));
+            tvBands.setText(satellites.bandCounters == null ? "—" : satellites.bandCounters);
+        } else {
+            tvSats.setText(R.string.satellite_status_none_value);
+            pbSnr.setProgress(0);
+            tvBands.setText(R.string.satellite_status_none_value);
+        }
+        String bandSupport = state.getBandSupport();
+        if (bandSupport == null) tvBandSupport.setText(R.string.band_detecting);
+        else tvBandSupport.setText(bandSupport);
         List<SatInfo> snapshot = satellites.satellites;
-        tvConstellationSummary.setText(SatelliteFilter.constellationSummary(snapshot));
+        tvConstellationSummary.setText(snapshot.isEmpty()
+                ? R.string.satellite_status_none_value
+                : SatelliteFilter.constellationSummary(snapshot));
 
+        if (tvSatelliteStatusNote != null) {
+            switch (satelliteFreshness) {
+                case CURRENT:
+                    tvSatelliteStatusNote.setVisibility(android.view.View.GONE);
+                    break;
+                case NOT_RECEIVED:
+                    if (running) {
+                        tvSatelliteStatusNote.setText(R.string.satellite_status_waiting);
+                        tvSatelliteStatusNote.setVisibility(android.view.View.VISIBLE);
+                    } else {
+                        tvSatelliteStatusNote.setVisibility(android.view.View.GONE);
+                    }
+                    break;
+                case STALE:
+                    long ageSeconds = SatelliteStatusPresentation.ageSecondsCeiling(
+                            satellites, renderElapsedMs);
+                    tvSatelliteStatusNote.setText(getString(R.string.satellite_status_stale,
+                            ageSeconds));
+                    tvSatelliteStatusNote.setVisibility(android.view.View.VISIBLE);
+                    break;
+                case FUTURE_TIMESTAMP:
+                    tvSatelliteStatusNote.setText(R.string.satellite_status_clock_inconsistent);
+                    tvSatelliteStatusNote.setVisibility(android.view.View.VISIBLE);
+                    break;
+                case INVALID_WINDOW:
+                default:
+                    tvSatelliteStatusNote.setText(R.string.satellite_status_freshness_unavailable);
+                    tvSatelliteStatusNote.setVisibility(android.view.View.VISIBLE);
+                    break;
+            }
+            tvSatelliteStatusNote.setContentDescription(tvSatelliteStatusNote.getText());
+        }
+
+        renderHud(position, receiverDop, satellites, signalOk, renderElapsedMs,
+                satelliteFreshness);
         applySatelliteFilter(snapshot);
 
         // Qualité / DOP. GGA (type de correction) et GSA (dimension 2D/3D)

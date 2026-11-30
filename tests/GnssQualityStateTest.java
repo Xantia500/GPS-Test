@@ -58,13 +58,13 @@ public final class GnssQualityStateTest {
                 "altitude présente sans GSA ne devient pas une affirmation 3D");
         ok("Fix horizontal".equals(FixStatePresentation.fixLabel(0, false, true)),
                 "fix sans preuve de dimension reste horizontal");
-        ok(FixStatePresentation.fixColorRes(2, true, false) == R.color.gps_warn,
+        ok(FixStatePresentation.fixColorRes(2, true, false) == R.color.gps_text_warning,
                 "fix 2D ambre");
-        ok(FixStatePresentation.fixColorRes(3, true, true) == R.color.gps_green,
+        ok(FixStatePresentation.fixColorRes(3, true, true) == R.color.gps_text_success,
                 "fix 3D vert");
-        ok(FixStatePresentation.fixColorRes(0, true, true) == R.color.gps_warn,
+        ok(FixStatePresentation.fixColorRes(0, true, true) == R.color.gps_text_warning,
                 "dimension inconnue reste ambre");
-        ok(FixStatePresentation.fixColorRes(0, false, false) == R.color.gps_danger,
+        ok(FixStatePresentation.fixColorRes(0, false, false) == R.color.gps_text_error,
                 "absence de fix rouge");
 
         section("RESET DE SESSION");

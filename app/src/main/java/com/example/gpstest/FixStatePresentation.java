@@ -15,10 +15,10 @@ public final class FixStatePresentation {
         return hasAltitude ? "Fix + alt." : "Fix horizontal";
     }
 
-    /** 2D = ambre, 3D explicitement déclaré = vert, inconnu = ambre prudent. */
+    /** 2D = warning accessible, 3D explicite = succès, inconnu = warning prudent. */
     public static int fixColorRes(int receiverFixType, boolean hasAnyFix, boolean hasAltitude) {
-        if (!hasAnyFix) return R.color.gps_danger;
-        if (receiverFixType == 3) return R.color.gps_green;
-        return R.color.gps_warn;
+        if (!hasAnyFix) return R.color.gps_text_error;
+        if (receiverFixType == 3) return R.color.gps_text_success;
+        return R.color.gps_text_warning;
     }
 }

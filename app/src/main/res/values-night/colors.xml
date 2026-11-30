@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  PALETTE SOMBRE (mode nuit) — celle de la v5.4, conservée à l'identique.
+  PALETTE SOMBRE (mode nuit).
 
-  Les huit premiers noms sont les mêmes que dans values/colors.xml : c'est
-  le contrat. Seules les valeurs changent. Les quatre derniers (jetons de
-  dessin) sont identiques dans les deux fichiers, sauf le segment éteint.
+  Les deux palettes déclarent les mêmes noms. Les tokens gps_text_* sont
+  dédiés au texte et contrôlés pour un contraste AA ; les accents de signal
+  restent réservés aux indicateurs graphiques et vues dessinées.
 -->
 <resources>
     <!-- Surfaces -->
@@ -20,11 +20,16 @@
     <!-- Textes -->
     <color name="gps_text">#FFE8F5E9</color>
     <color name="gps_text_dim">#FF9E9E9E</color>
+    <color name="gps_text_warning">#FFFFD166</color>
+    <color name="gps_text_error">#FFFF6B6B</color>
+    <color name="gps_text_success">#FF8BC34A</color>
 
     <!-- Jetons de dessin (identiques au mode clair, sauf le segment éteint) -->
     <color name="gps_signal">#FF00A83B</color>
     <color name="gps_warn">#FFE08A00</color>
     <color name="gps_danger">#FFEF5350</color>   <!-- rouge plus clair en nuit -->
+    <color name="map_banner_bg">#CC000000</color>
+    <color name="map_banner_text">#FFFFFFFF</color>
     <color name="gps_alert">#FFD32F2F</color>
     <color name="gps_seg_dim">#FF1B3320</color>   <!-- segment ÉTEINT : sombre -->
 </resources>

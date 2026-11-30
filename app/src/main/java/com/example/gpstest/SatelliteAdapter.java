@@ -62,15 +62,13 @@ public class SatelliteAdapter extends BaseAdapter {
 
         String band = sat.band();
         holder.band.setText(band);
-        // Couleurs lues depuis les ressources : elles doivent rester
-        // lisibles en mode clair. Le vert #64DD17 sur fond blanc a un
-        // contraste de 1,9:1 — illisible ; @color/gps_green vaut #2E7D32 en
-        // clair (4,8:1) et #64DD17 en sombre (là, sur fond noir, il est
-        // parfaitement lisible). Un seul nom, deux valeurs : voir colors.xml.
+        // Les couleurs de texte utilisent des jetons sémantiques dédiés afin
+        // de conserver au moins 4,5:1 sur les surfaces claire et sombre.
+        // Les barres de signal ci-dessous gardent leurs accents plus vifs.
         android.content.Context c = holder.band.getContext();
         holder.band.setTextColor("L5".equals(band)
-                ? ThemeManager.color(c, R.color.gps_green, 0xFF2E7D32)
-                : ThemeManager.color(c, R.color.gps_amber, 0xFFB26A00));
+                ? ThemeManager.color(c, R.color.gps_text_success, 0xFF1B5E20)
+                : ThemeManager.color(c, R.color.gps_text_warning, 0xFF8A4B00));
 
         int pct = Math.round(Utils.snrFraction(sat.cn0) * 100f);
         holder.bar.setProgress(pct);
