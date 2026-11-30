@@ -43,6 +43,12 @@ public final class OfflinePlaceholderMapRenderer implements MapRenderer {
     @Override public void setMapOrientation(float degrees) {
         if (!destroyed) view.setMapOrientation(degrees);
     }
+    @Override public MapViewportSnapshot captureViewport() {
+        return destroyed ? null : view.captureViewport();
+    }
+    @Override public void restoreViewport(MapViewportSnapshot snapshot) {
+        if (!destroyed) view.restoreViewport(snapshot);
+    }
     @Override public void setOnUserInteractionListener(Runnable listener) {
         if (!destroyed) view.setOnUserInteractionListener(listener);
     }
@@ -82,6 +88,7 @@ public final class OfflinePlaceholderMapRenderer implements MapRenderer {
         private float pinchFocusX, pinchFocusY;
         private double pinchAnchorLat = Double.NaN, pinchAnchorLon = Double.NaN;
         private Runnable userInteractionListener;
+        private MapViewportSnapshot pendingViewportSnapshot;
 
         OfflineCanvas(Context context) {
             super(context);
@@ -116,12 +123,52 @@ public final class OfflinePlaceholderMapRenderer implements MapRenderer {
         }
 
         void centerOn(MapPoint point) {
+            pendingViewportSnapshot = null;
             if (point == null || getWidth() <= 0 || getHeight() <= 0) return;
             double[] xy = project(point.latitude, point.longitude);
             if (!Double.isFinite(xy[0]) || !Double.isFinite(xy[1])) return;
             panX += getWidth() * 0.5 - (float) xy[0];
             panY += getHeight() * 0.5 - (float) xy[1];
             invalidate();
+        }
+
+        MapViewportSnapshot captureViewport() {
+            if (getWidth() <= 0 || getHeight() <= 0) return null;
+            double[] center = unproject(getWidth() * 0.5d, getHeight() * 0.5d);
+            if (center == null || center.length < 2
+                    || !Double.isFinite(center[0]) || !Double.isFinite(center[1])) return null;
+            double latitude = Math.max(-MapRegionProjection.MAX_MERCATOR_LATITUDE,
+                    Math.min(MapRegionProjection.MAX_MERCATOR_LATITUDE, center[0]));
+            try {
+                return new MapViewportSnapshot(latitude, center[1], zoom);
+            } catch (IllegalArgumentException invalid) {
+                return null;
+            }
+        }
+
+        void restoreViewport(MapViewportSnapshot snapshot) {
+            if (snapshot == null) return;
+            pendingViewportSnapshot = snapshot;
+            zoom = (float) Math.max(MapViewportSnapshot.MIN_ZOOM,
+                    Math.min(MapViewportSnapshot.MAX_ZOOM, snapshot.zoom));
+            applyPendingViewportSnapshot();
+        }
+
+        private void applyPendingViewportSnapshot() {
+            MapViewportSnapshot snapshot = pendingViewportSnapshot;
+            if (snapshot == null || getWidth() <= 0 || getHeight() <= 0) return;
+            double[] target = project(snapshot.latitude, snapshot.longitude);
+            if (target == null || target.length < 2
+                    || !Double.isFinite(target[0]) || !Double.isFinite(target[1])) return;
+            panX += getWidth() * 0.5d - target[0];
+            panY += getHeight() * 0.5d - target[1];
+            pendingViewportSnapshot = null;
+            invalidate();
+        }
+
+        @Override protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
+            super.onSizeChanged(width, height, oldWidth, oldHeight);
+            applyPendingViewportSnapshot();
         }
 
         void setMapOrientation(float degrees) {
@@ -153,6 +200,7 @@ public final class OfflinePlaceholderMapRenderer implements MapRenderer {
                 }
             }
             if (end != null) allPoints.add(end);
+            pendingViewportSnapshot = null;
             traceSegments = Collections.unmodifiableList(copied);
             lastPoint = end;
             if (!allPoints.isEmpty()) {
@@ -170,6 +218,7 @@ public final class OfflinePlaceholderMapRenderer implements MapRenderer {
             traceSegments = Collections.emptyList();
             lastPoint = null;
             location = null;
+            pendingViewportSnapshot = null;
         }
 
         @Override protected void onDraw(Canvas canvas) {
@@ -323,7 +372,8 @@ public final class OfflinePlaceholderMapRenderer implements MapRenderer {
                         float distance = distance(event);
                         float focusX = midpointX(event), focusY = midpointY(event);
                         if (lastPinchDistance > 0 && distance > 0) {
-                            zoom = Math.max(0.15f, Math.min(24f, zoom * distance / lastPinchDistance));
+                            pendingViewportSnapshot = null;
+                        zoom = Math.max(0.15f, Math.min(24f, zoom * distance / lastPinchDistance));
                             float[] focus = unrotate(focusX, focusY);
                             double[] screen = project(pinchAnchorLat, pinchAnchorLon);
                             panX += focus[0] - (float) screen[0];
@@ -336,6 +386,7 @@ public final class OfflinePlaceholderMapRenderer implements MapRenderer {
                     } else if (!pinching) {
                         float x = event.getX(), y = event.getY();
                         float dx = x - lastX, dy = y - lastY;
+                        pendingViewportSnapshot = null;
                         panX += dx;
                         panY += dy;
                         if (Math.abs(x - downX) > touchSlop || Math.abs(y - downY) > touchSlop) {

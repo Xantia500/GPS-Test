@@ -58,6 +58,9 @@ jobs:
       - name: Verify MapActivity configuration state uses ViewModel
         run: python3 tools/verify_map_activity_viewmodel.py
 
+      - name: Verify MapActivity viewport camera state retention
+        run: python3 tools/verify_map_viewport_retention.py
+
       - name: Verify privacy-first Android backup policy
         run: python3 tools/verify_backup_policy.py
 

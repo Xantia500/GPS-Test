@@ -54,6 +54,7 @@ public final class MapsforgeMapRenderer implements MapRenderer {
     private TileCache tileCache;
     private TileRendererLayer tileRendererLayer;
     private MapStyle mapStyle = MapStyle.STANDARD;
+    private MapViewportSnapshot pendingViewportSnapshot;
 
     public MapsforgeMapRenderer(Context context,
             List<OfflineMapRepository.InstalledMap> installedMaps) throws IOException {
@@ -164,6 +165,9 @@ public final class MapsforgeMapRenderer implements MapRenderer {
                     int height = bottom - top;
                     if (destroyed || width <= 0 || height <= 0) return;
                     initialView.removeOnLayoutChangeListener(this);
+                    // Un viewport restauré avant le premier layout est prioritaire
+                    // sur le fit initial du catalogue. Sinon, cadrer les régions installées.
+                    if (applyPendingViewportSnapshot()) return;
                     byte initialZoom = MapZoomCalculator.fit(initialBounds.minLatitude,
                             initialBounds.maxLatitude, initialBounds.minLongitude,
                             initialBounds.maxLongitude, width, height,
@@ -253,6 +257,9 @@ public final class MapsforgeMapRenderer implements MapRenderer {
 
     @Override public void animateTo(MapPoint point) {
         if (!destroyed && point != null) {
+            // Un recentrage explicite (suivi GNSS ou action utilisateur) est
+            // prioritaire sur un viewport manuel encore en attente du layout.
+            pendingViewportSnapshot = null;
             mapView.getModel().mapViewPosition.animateTo(new LatLong(point.latitude, point.longitude));
         }
     }
@@ -289,6 +296,48 @@ public final class MapsforgeMapRenderer implements MapRenderer {
                 mapView.getWidth() / 2f, mapView.getHeight() / 2f));
     }
 
+    @Override public MapViewportSnapshot captureViewport() {
+        if (destroyed || mapView == null) return null;
+        if (pendingViewportSnapshot != null) return pendingViewportSnapshot;
+        if (mapView.getWidth() <= 0 || mapView.getHeight() <= 0) return null;
+        try {
+            org.mapsforge.map.model.MapViewPosition position =
+                    mapView.getModel().mapViewPosition;
+            LatLong center = position.getCenter();
+            if (center == null) return null;
+            return new MapViewportSnapshot(center.latitude, center.longitude, position.getZoom());
+        } catch (RuntimeException invalidViewport) {
+            return null;
+        }
+    }
+
+    @Override public void restoreViewport(MapViewportSnapshot snapshot) {
+        if (destroyed || mapView == null || snapshot == null) return;
+        pendingViewportSnapshot = snapshot;
+        applyPendingViewportSnapshot();
+    }
+
+    /** Applique un cadrage différé dès que MapView possède une taille réelle. */
+    private boolean applyPendingViewportSnapshot() {
+        MapViewportSnapshot snapshot = pendingViewportSnapshot;
+        if (destroyed || mapView == null || snapshot == null
+                || mapView.getWidth() <= 0 || mapView.getHeight() <= 0) return false;
+        try {
+            org.mapsforge.map.model.MapViewPosition position =
+                    mapView.getModel().mapViewPosition;
+            position.setPivot(null);
+            position.setCenter(new LatLong(snapshot.latitude, snapshot.longitude));
+            double zoom = Math.max(3.0d, Math.min(20.0d, snapshot.zoom));
+            position.setZoom(zoom, false);
+            pendingViewportSnapshot = null;
+            return true;
+        } catch (RuntimeException invalidViewport) {
+            android.util.Log.w("GPS-Test", "Restauration du cadrage Mapsforge impossible",
+                    invalidViewport);
+            return false;
+        }
+    }
+
     @Override public void setOnUserInteractionListener(Runnable listener) {
         userInteractionListener = listener;
         mapView.setOnTouchListener((view, event) -> {
@@ -316,6 +365,8 @@ public final class MapsforgeMapRenderer implements MapRenderer {
             String title, double minLat, double maxLat, double west, double east,
             double centerLon, boolean pointLike, int color, float strokeWidthPx) {
         if (destroyed || lastPoint == null) return;
+        // Un nouveau GPX demande son propre cadrage : ne pas appliquer un ancien snapshot différé.
+        pendingViewportSnapshot = null;
         ArrayList<Layer> newLayers = new ArrayList<>();
         Layers layers = mapView.getLayerManager().getLayers();
         FixedPixelCircle newEnd = null;
@@ -365,6 +416,7 @@ public final class MapsforgeMapRenderer implements MapRenderer {
     @Override public void destroy() {
         if (destroyed) return;
         destroyed = true;
+        pendingViewportSnapshot = null;
         userInteractionListener = null;
         mapView.setOnTouchListener(null);
         // MapView.destroyAll() détruit chaque TileLayer et son cache associé.

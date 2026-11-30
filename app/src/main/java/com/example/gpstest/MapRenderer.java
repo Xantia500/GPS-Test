@@ -19,6 +19,10 @@ public interface MapRenderer {
     void setMapStyle(MapStyle style);
     /** Oriente la carte en degrés ; zéro conserve le nord en haut. */
     void setMapOrientation(float degrees);
+    /** Capture un état caméra pur (centre/zoom), ou null si le viewport n'est pas mesurable. */
+    MapViewportSnapshot captureViewport();
+    /** Restaure un état caméra précédemment capturé, sans conserver de ressource du renderer. */
+    void restoreViewport(MapViewportSnapshot snapshot);
     /** Signale un geste manuel sur la carte afin de suspendre le recentrage automatique. */
     void setOnUserInteractionListener(Runnable listener);
     void replaceTrace(List<List<MapPoint>> segments, MapPoint lastPoint, String title,

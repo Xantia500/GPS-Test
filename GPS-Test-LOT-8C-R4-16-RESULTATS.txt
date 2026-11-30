@@ -1,0 +1,15 @@
+GPS-Test — LOT 8C-R4.16 — Résultats
+Date : 1er décembre 2026
+Base : MAJ27, compilation GitHub confirmée par l’utilisateur
+
+JVM : 61 suites, 1 951 assertions, 0 échec.
+Vérificateurs statiques : 24/24 réussis.
+Nouveau contrat viewport : 17 contrôles réussis.
+Android statique : 23 XML, 101 sources Java.
+Architecture hors ligne : 125 fichiers Android, aucun moteur raster.
+UI : 112 contrôles ; backup : 19 ; cache géométrique : 16 ; ViewModel : 24.
+Python : py_compile réussi.
+
+Non exécuté : Gradle, compileDebugJavaWithJavac, assembleDebug, lintDebug, ADB, émulateur, appareil.
+Validation Android/Lint MAJ28 : à confirmer par GitHub Actions.
+Limite : viewport conservé lors des changements de configuration/recreate(), pas après mort du processus.

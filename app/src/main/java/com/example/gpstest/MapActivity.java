@@ -96,6 +96,7 @@ public class MapActivity extends AppCompatActivity {
 
     private boolean followMe = true;
     private MapActivityViewModel mapActivityViewModel;
+    private MapViewportSnapshot restoredViewportSnapshot;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private android.widget.ProgressBar loading;
@@ -160,6 +161,7 @@ public class MapActivity extends AppCompatActivity {
      */
     public static final class MapActivityViewModel extends ViewModel {
         private PreparedTrace preparedTrace;
+        private MapViewportSnapshot viewportSnapshot;
         private boolean followMe = true;
 
         public MapActivityViewModel() { }
@@ -172,11 +174,20 @@ public class MapActivity extends AppCompatActivity {
             followMe = enabled;
         }
 
+        private void setViewportSnapshot(MapViewportSnapshot snapshot) {
+            viewportSnapshot = snapshot;
+        }
+
+        private void clearViewportSnapshot() {
+            viewportSnapshot = null;
+        }
+
         @Override
         protected void onCleared() {
             // Libérer explicitement la liste de points, potentiellement volumineuse,
             // lorsque l'Activity termine réellement et que son ViewModel est détruit.
             preparedTrace = null;
+            viewportSnapshot = null;
             super.onCleared();
         }
     }
@@ -209,6 +220,7 @@ public class MapActivity extends AppCompatActivity {
         // Le ViewModel conserve uniquement l'état métier nécessaire au nouvel écran.
         mapActivityViewModel = new ViewModelProvider(this).get(MapActivityViewModel.class);
         currentPreparedTrace = mapActivityViewModel.preparedTrace;
+        restoredViewportSnapshot = mapActivityViewModel.viewportSnapshot;
         followMe = mapActivityViewModel.followMe;
 
         setContentView(R.layout.activity_map);
@@ -283,7 +295,16 @@ public class MapActivity extends AppCompatActivity {
             }
         }
 
+        // Restaurer le cadrage manuel après la trace (qui peut appliquer son propre fit).
+        // Le renderer placeholder applique le snapshot dès que sa taille est connue.
+        if (restoredViewportSnapshot != null && renderer != null) {
+            renderer.restoreViewport(restoredViewportSnapshot);
+            mapActivityViewModel.clearViewportSnapshot();
+            restoredViewportSnapshot = null;
+        }
+
         // Position initiale : celle du service s'il tourne, sinon rien.
+        // Si le suivi est actif, le fix courant reprend la priorité sur le cadrage restauré.
         updateMyPosition();
         updateOfflineMapNotice();
     }
@@ -347,6 +368,17 @@ public class MapActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        // Capturer uniquement une valeur immuable, jamais le renderer ni la View.
+        // isFinishing évite de conserver un cadrage lorsqu'on quitte réellement l'écran.
+        if (!isFinishing() && renderer != null && mapActivityViewModel != null) {
+            try {
+                MapViewportSnapshot snapshot = renderer.captureViewport();
+                if (snapshot != null) mapActivityViewModel.setViewportSnapshot(snapshot);
+            } catch (RuntimeException captureFailure) {
+                android.util.Log.w("GPS-Test", "Capture du cadrage cartographique impossible",
+                        captureFailure);
+            }
+        }
         if (mapCompass != null) {
             mapCompass.setOnHeadingChanged(null);
             mapCompass.stop();
