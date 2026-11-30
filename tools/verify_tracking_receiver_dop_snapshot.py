@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 """Contrat statique du snapshot atomique DOP récepteur / dimension GSA."""
 from pathlib import Path
+import re
 
 ROOT = Path(__file__).resolve().parents[1]
 JAVA = ROOT / "app/src/main/java/com/example/gpstest"
@@ -23,12 +24,195 @@ def require(condition: bool, label: str) -> None:
     print("OK — " + label)
 
 
+def extract_method_body(source: str, signature_pattern: str) -> str:
+    """Extrait le corps Java sans compter les accolades des commentaires/littéraux."""
+    match = re.search(signature_pattern, source, re.MULTILINE)
+    if match is None:
+        raise SystemExit("ERREUR — méthode introuvable : " + signature_pattern)
+
+    opening = source.find("{", match.end())
+    if opening < 0:
+        raise SystemExit("ERREUR — corps absent pour : " + signature_pattern)
+
+    depth = 1
+    index = opening + 1
+    state = "code"
+    while index < len(source):
+        char = source[index]
+        following = source[index + 1] if index + 1 < len(source) else ""
+        if state == "line_comment":
+            if char == "\n":
+                state = "code"
+        elif state == "block_comment":
+            if char == "*" and following == "/":
+                state = "code"
+                index += 1
+        elif state == "string":
+            if char == "\\":
+                index += 1
+            elif char == '"':
+                state = "code"
+        elif state == "character":
+            if char == "\\":
+                index += 1
+            elif char == "'":
+                state = "code"
+        else:
+            if char == "/" and following == "/":
+                state = "line_comment"
+                index += 1
+            elif char == "/" and following == "*":
+                state = "block_comment"
+                index += 1
+            elif char == '"':
+                state = "string"
+            elif char == "'":
+                state = "character"
+            elif char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+                if depth == 0:
+                    return source[opening + 1:index]
+        index += 1
+
+    raise SystemExit("ERREUR — accolades non équilibrées pour : " + signature_pattern)
+
+
+def extract_call_arguments(source: str, method_name: str) -> list[str]:
+    """Extrait les arguments d'un appel sans découper les expressions imbriquées."""
+    match = re.search(r"\b" + re.escape(method_name) + r"\s*\(", source)
+    if match is None:
+        return []
+
+    opening = source.find("(", match.start())
+    depth = 1
+    index = opening + 1
+    state = "code"
+    content_start = index
+    content_end = -1
+    while index < len(source):
+        char = source[index]
+        following = source[index + 1] if index + 1 < len(source) else ""
+        if state == "line_comment":
+            if char == "\n":
+                state = "code"
+        elif state == "block_comment":
+            if char == "*" and following == "/":
+                state = "code"
+                index += 1
+        elif state == "string":
+            if char == "\\":
+                index += 1
+            elif char == '"':
+                state = "code"
+        elif state == "character":
+            if char == "\\":
+                index += 1
+            elif char == "'":
+                state = "code"
+        else:
+            if char == "/" and following == "/":
+                state = "line_comment"
+                index += 1
+            elif char == "/" and following == "*":
+                state = "block_comment"
+                index += 1
+            elif char == '"':
+                state = "string"
+            elif char == "'":
+                state = "character"
+            elif char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+                if depth == 0:
+                    content_end = index
+                    break
+        index += 1
+
+    if content_end < 0:
+        raise SystemExit("ERREUR — appel non terminé : " + method_name)
+
+    arguments_text = source[content_start:content_end]
+    arguments: list[str] = []
+    start = 0
+    paren_depth = bracket_depth = brace_depth = 0
+    index = 0
+    state = "code"
+    while index < len(arguments_text):
+        char = arguments_text[index]
+        following = arguments_text[index + 1] if index + 1 < len(arguments_text) else ""
+        if state == "line_comment":
+            if char == "\n":
+                state = "code"
+        elif state == "block_comment":
+            if char == "*" and following == "/":
+                state = "code"
+                index += 1
+        elif state == "string":
+            if char == "\\":
+                index += 1
+            elif char == '"':
+                state = "code"
+        elif state == "character":
+            if char == "\\":
+                index += 1
+            elif char == "'":
+                state = "code"
+        else:
+            if char == "/" and following == "/":
+                state = "line_comment"
+                index += 1
+            elif char == "/" and following == "*":
+                state = "block_comment"
+                index += 1
+            elif char == '"':
+                state = "string"
+            elif char == "'":
+                state = "character"
+            elif char == "(":
+                paren_depth += 1
+            elif char == ")":
+                paren_depth -= 1
+            elif char == "[":
+                bracket_depth += 1
+            elif char == "]":
+                bracket_depth -= 1
+            elif char == "{":
+                brace_depth += 1
+            elif char == "}":
+                brace_depth -= 1
+            elif char == "," and paren_depth == bracket_depth == brace_depth == 0:
+                arguments.append(arguments_text[start:index].strip())
+                start = index + 1
+        index += 1
+
+    final_argument = arguments_text[start:].strip()
+    if final_argument:
+        arguments.append(final_argument)
+    return arguments
+
+
+def parser_self_test() -> bool:
+    """Protège le découpage des arguments contre les expressions Java imbriquées."""
+    sample = ('renderHud(position, receiverDop, calculate(flag, nested), '
+              'new int[]{1, 2}, "texte, avec virgule")')
+    expected = [
+        "position", "receiverDop", "calculate(flag, nested)",
+        "new int[]{1, 2}", '"texte, avec virgule"',
+    ]
+    return extract_call_arguments(sample, "renderHud") == expected
+
+
 def main() -> int:
     state = read(STATE)
     service = read(SERVICE)
     activity = read(MAIN)
     workflow = read(WORKFLOW)
 
+    require(parser_self_test(),
+            "analyseur Java du vérificateur respecte parenthèses, tableaux et chaînes")
     require("public static final class ReceiverDopSnapshot" in state,
             "modèle immuable de trame GSA déclaré final")
     for field, value_type in {
@@ -60,11 +244,33 @@ def main() -> int:
 
     require("final TrackingState.ReceiverDopSnapshot receiverDop = state.snapshotReceiverDop();" in activity,
             "MainActivity capture un snapshot GSA par rendu")
-    require("renderHud(position, receiverDop, satellites, signalOk, renderElapsedMs);" in activity,
+
+    render_state = extract_method_body(
+            activity, r"private\s+void\s+renderState\s*\(\s*\)")
+    render_hud = extract_method_body(
+            activity, r"private\s+void\s+renderHud\s*\(")
+    hud_signature = re.search(
+            r"private\s+void\s+renderHud\s*\((.*?)\)\s*\{", activity, re.DOTALL)
+    hud_arguments = extract_call_arguments(render_state, "renderHud")
+
+    capture = "final TrackingState.ReceiverDopSnapshot receiverDop = state.snapshotReceiverDop();"
+    main_render_contract = (
+        render_state.count("state.snapshotReceiverDop()") == 1
+        and capture in render_state
+        and len(re.findall(r"\brenderHud\s*\(", render_state)) == 1
+        and len(hud_arguments) >= 5
+        and hud_arguments[:5] == ["position", "receiverDop", "satellites",
+                                  "signalOk", "renderElapsedMs"]
+        and hud_signature is not None
+        and re.search(r"TrackingState\.ReceiverDopSnapshot\s+receiverDop",
+                      hud_signature.group(1)) is not None
+        and "receiverDop.freshFixType(" in render_hud
+        and all(f"receiverDop.{method}(" in render_state
+                for method in ("freshFixType", "freshHdop", "freshVdop", "freshPdop"))
+    )
+    require(main_render_contract,
             "bandeau et écran utilisent le même snapshot GSA du rendu")
-    for method in ("freshFixType", "freshHdop", "freshVdop", "freshPdop"):
-        require(f"receiverDop.{method}(" in activity,
-                "MainActivity utilise la vue snapshot pour " + method)
+
     for forbidden in ("state.getFreshNmeaFixType(", "state.getFreshRxHdop(",
                       "state.getFreshRxVdop(", "state.getFreshRxPdop("):
         require(forbidden not in activity,

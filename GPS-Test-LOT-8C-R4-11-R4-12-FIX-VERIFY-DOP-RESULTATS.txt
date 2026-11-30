@@ -1,0 +1,28 @@
+GPS-Test — Correctif MAJ24 du vérificateur ReceiverDopSnapshot
+Date : 30 novembre 2026
+Base : LOT 8C-R4.11/R4.12 FIX-VERIFY MAJ23
+
+CAUSE DU RUN GITHUB
+Le run échouait sur le contrôle "bandeau et écran utilisent le même snapshot GSA du rendu" de tools/verify_tracking_receiver_dop_snapshot.py. R4.12 avait ajouté satelliteFreshness au sixième argument de renderHud(), mais le vérificateur conservait un appel littéral à cinq arguments. Le même ReceiverDopSnapshot reste réellement utilisé pour l'écran détaillé et le bandeau : faux négatif du vérificateur statique.
+
+CORRECTIF
+- seul tools/verify_tracking_receiver_dop_snapshot.py change côté code/outillage ;
+- extraction structurelle de renderState() et renderHud() ;
+- vérification d'une capture GSA unique par rendu ;
+- vérification de la même variable receiverDop dans les mesures détaillées et le HUD ;
+- paramètres HUD supplémentaires permis après les arguments communs ;
+- auto-test du découpage des arguments Java imbriqués, tableaux et chaînes ;
+- aucun changement Java Android, XML, manifeste, dépendance, workflow, comportement GNSS ou GPX.
+
+VÉRIFICATIONS
+- python3 -m py_compile tools/*.py : OK.
+- verify_tracking_receiver_dop_snapshot.py : OK.
+- verify_tracking_position_snapshot.py : OK.
+- run_jvm_tests.sh : 60 suites / 1 936 assertions / 0 échec.
+- verify_android_project.py : 18 XML / 100 sources Java, OK.
+- verify_offline_map_architecture.py : 119 fichiers, OK.
+- neuf scripts GNSS/UI : OK.
+- huit scripts verify_gpx_*.py : OK.
+
+LIMITES
+Aucune compilation Android, tâche Gradle, Android Lint, ADB, émulateur ou test sur appareil n'a été exécuté par l'assistant. Le statut assembleDebug et Lint du run fourni n'est pas déduit de l'extrait partiel. L'utilisateur doit relancer GitHub Actions complet après remplacement.

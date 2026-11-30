@@ -1,33 +1,28 @@
-GPS-Test — Correctif du contrôle statique R4.11/R4.12
+GPS-Test — Correctif MAJ24 du vérificateur ReceiverDopSnapshot
 Date : 30 novembre 2026
-Base : LOT 8C-R4.11/R4.12, archive projet complet de 423 fichiers avant documentation MAJ23.
+Base : LOT 8C-R4.11/R4.12 FIX-VERIFY MAJ23
 
 CAUSE DU RUN GITHUB
-Le job échouait dans tools/verify_tracking_position_snapshot.py sur le contrôle "le bandeau et les données détaillées utilisent le même snapshot de rendu".
-Le vérificateur attendait l'ancienne signature de renderHud() et l'ancien appel à cinq arguments. R4.12 avait ajouté satelliteFreshness à la signature et à l'appel. Le même PositionSnapshot était toujours transmis au HUD et utilisé pour les données détaillées : le rejet était un faux négatif du vérificateur statique.
+Le run échouait sur le contrôle "bandeau et écran utilisent le même snapshot GSA du rendu" de tools/verify_tracking_receiver_dop_snapshot.py. R4.12 avait ajouté satelliteFreshness au sixième argument de renderHud(), mais le vérificateur conservait un appel littéral à cinq arguments. Le même ReceiverDopSnapshot reste réellement utilisé pour l'écran détaillé et le bandeau : faux négatif du vérificateur statique.
 
 CORRECTIF
-- seul tools/verify_tracking_position_snapshot.py est modifié côté code ;
-- extraction ciblée des corps de renderState() et renderHud() ;
-- contrôle d'une seule capture snapshotPosition() dans renderState() ;
-- contrôle des paramètres PositionSnapshot et de l'ordre des arguments communs ;
-- les arguments supplémentaires futurs ne font plus échouer le contrôle ;
-- contrôle de l'usage des mêmes champs position par les données détaillées et le HUD.
-- aucun changement Java Android, ressource XML, manifeste, workflow, comportement GNSS ou GPX.
+- seul tools/verify_tracking_receiver_dop_snapshot.py change côté code/outillage ;
+- extraction structurelle de renderState() et renderHud() ;
+- vérification d'une capture GSA unique par rendu ;
+- vérification de la même variable receiverDop dans les mesures détaillées et le HUD ;
+- paramètres HUD supplémentaires permis après les arguments communs ;
+- auto-test du découpage des arguments Java imbriqués, tableaux et chaînes ;
+- aucun changement Java Android, XML, manifeste, dépendance, workflow, comportement GNSS ou GPX.
 
-VÉRIFICATIONS APRÈS CORRECTION
+VÉRIFICATIONS
 - python3 -m py_compile tools/*.py : OK.
-- python3 tools/verify_tracking_position_snapshot.py : OK.
-- bash tools/run_jvm_tests.sh : 60 suites, 1 936 assertions, 0 échec.
-- python3 tools/verify_android_project.py : 18 XML / 100 sources Java, OK.
-- python3 tools/verify_offline_map_architecture.py : 119 fichiers, OK.
-- verify_gnss_ui_dispatch.py : OK.
-- verify_satellite_freshness_presentation.py : OK.
-- verify_text_contrast.py : OK.
-- verify_tracking_satellite_snapshot.py : OK.
-- verify_gnss_lifecycle_diagnostics.py : OK.
-- verify_gnss_r47_r410.py : OK.
-- les huit outils verify_gpx_*.py : OK.
+- verify_tracking_receiver_dop_snapshot.py : OK.
+- verify_tracking_position_snapshot.py : OK.
+- run_jvm_tests.sh : 60 suites / 1 936 assertions / 0 échec.
+- verify_android_project.py : 18 XML / 100 sources Java, OK.
+- verify_offline_map_architecture.py : 119 fichiers, OK.
+- neuf scripts GNSS/UI : OK.
+- huit scripts verify_gpx_*.py : OK.
 
 LIMITES
-Aucune compilation Android, tâche Gradle, Android Lint, ADB, émulateur ou test sur appareil n'a été exécuté par l'assistant. Le statut des autres étapes du run GitHub signalé n'est pas déduit du seul extrait fourni. Relancer le workflow complet après remplacement du script.
+Aucune compilation Android, tâche Gradle, Android Lint, ADB, émulateur ou test sur appareil n'a été exécuté par l'assistant. Le statut assembleDebug et Lint du run fourni n'est pas déduit de l'extrait partiel. L'utilisateur doit relancer GitHub Actions complet après remplacement.
