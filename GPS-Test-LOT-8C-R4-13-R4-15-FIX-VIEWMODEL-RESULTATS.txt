@@ -1,0 +1,47 @@
+GPS-Test — Correctif LOT 8C-R4.13 à R4.15 — MAJ27
+Date : 1er décembre 2026
+Base : candidate MAJ26 (erreur GitHub onRetainNonConfigurationInstance final)
+
+1. Cause
+- MapActivity.java redéfinissait ComponentActivity.onRetainNonConfigurationInstance().
+- AndroidX déclare cette méthode finale.
+- :app:compileDebugJavaWithJavac échouait.
+
+2. Correction
+- suppression de RetainedMapState et de l'override interdit.
+- MapActivityViewModel public/static/final extends ViewModel.
+- ViewModelProvider(this).get(MapActivityViewModel.class).
+- conserve PreparedTrace et followMe uniquement.
+- aucune Activity, Context, View, renderer, Handler ou Executor retenu.
+- PreparedTrace copie les listes et les rend non modifiables.
+- onCleared libère la trace.
+- restauration limitée aux changements de configuration/recreate, pas à la mort du processus.
+
+3. Tests JVM
+- 60 suites
+- 1 939 assertions
+- 0 échec
+
+4. Vérifications statiques
+- 23 scripts tools/verify_*.py passés individuellement.
+- verify_map_activity_viewmodel.py : 24 contrôles.
+- py_compile tools/*.py : OK.
+- Android statique : 23 XML / 100 Java.
+- Cartographie : 124 fichiers.
+- UI : 112 contrôles.
+- Sauvegarde : 19 contrôles.
+- Géométrie : 16 contrôles.
+- Contrats GPX et GNSS : OK.
+
+5. Limites
+- aucune compilation Android/Gradle exécutée par l'assistant.
+- assembleDebug et lintDebug MAJ27 à confirmer par GitHub Actions.
+- rotation, recreate et restitution d'une trace à vérifier sur appareil.
+- process death non restauré, identique au comportement antérieur.
+
+6. Archives MAJ27
+- Base MAJ26 : 446 fichiers.
+- Correctif MAJ27 : 8 fichiers (5 ajouts, 3 modifications, 0 suppression).
+- Projet complet MAJ27 : 451 fichiers.
+- Reconstruction base MAJ26 + correctif comparée au projet complet par SHA-256 de chaque fichier : exacte.
+- Intégrité ZIP : testzip() réussi pour les deux archives.

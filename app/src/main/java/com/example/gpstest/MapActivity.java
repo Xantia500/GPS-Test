@@ -1,6 +1,8 @@
 package com.example.gpstest;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.lifecycle.ViewModel;
+import androidx.lifecycle.ViewModelProvider;
 import android.content.Intent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -20,6 +22,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.concurrent.CancellationException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.List;
 import java.util.Locale;
@@ -92,6 +95,7 @@ public class MapActivity extends AppCompatActivity {
     };
 
     private boolean followMe = true;
+    private MapActivityViewModel mapActivityViewModel;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private android.widget.ProgressBar loading;
@@ -116,15 +120,6 @@ public class MapActivity extends AppCompatActivity {
     private static final int MAX_MAP_RENDER_SEGMENTS = 2_000;
 
     /** Résultat de préparation GPX construit sur le worker, appliqué au moteur cartographique sur l'UI. */
-    private static final class RetainedMapState {
-        final PreparedTrace trace;
-        final boolean followMe;
-        RetainedMapState(PreparedTrace trace, boolean followMe) {
-            this.trace = trace;
-            this.followMe = followMe;
-        }
-    }
-
     private static final class PreparedTrace {
         final List<List<MapPoint>> lines;
         final MapPoint lastPoint;
@@ -138,11 +133,51 @@ public class MapActivity extends AppCompatActivity {
                       int sourcePoints, int renderedPoints, int renderedSegments,
                       GpxParser.Summary summary, double minLat, double maxLat,
                       double west, double east, double centerLon, boolean pointLike) {
-            this.lines = lines; this.lastPoint = lastPoint; this.trackName = trackName;
+            this.lines = immutableLines(lines);
+            this.lastPoint = lastPoint; this.trackName = trackName;
             this.sourcePoints = sourcePoints; this.renderedPoints = renderedPoints;
             this.renderedSegments = renderedSegments; this.summary = summary;
             this.minLat = minLat; this.maxLat = maxLat; this.west = west; this.east = east;
             this.centerLon = centerLon; this.pointLike = pointLike;
+        }
+
+        private static List<List<MapPoint>> immutableLines(List<List<MapPoint>> source) {
+            if (source == null || source.isEmpty()) return Collections.emptyList();
+            List<List<MapPoint>> copy = new ArrayList<>(source.size());
+            for (List<MapPoint> line : source) {
+                copy.add(line == null ? null
+                        : Collections.unmodifiableList(new ArrayList<>(line)));
+            }
+            return Collections.unmodifiableList(copy);
+        }
+    }
+
+    /**
+     * État métier conservé pendant les changements de configuration.
+     * Ne conserve ni Activity, ni Context, ni View, ni renderer, ni worker.
+     * PreparedTrace est un résultat pur de parsing/préparation GPX et peut être
+     * réappliqué à un nouveau renderer après rotation ou recreate().
+     */
+    public static final class MapActivityViewModel extends ViewModel {
+        private PreparedTrace preparedTrace;
+        private boolean followMe = true;
+
+        public MapActivityViewModel() { }
+
+        private void setPreparedTrace(PreparedTrace trace) {
+            preparedTrace = trace;
+        }
+
+        private void setFollowMe(boolean enabled) {
+            followMe = enabled;
+        }
+
+        @Override
+        protected void onCleared() {
+            // Libérer explicitement la liste de points, potentiellement volumineuse,
+            // lorsque l'Activity termine réellement et que son ViewModel est détruit.
+            preparedTrace = null;
+            super.onCleared();
         }
     }
 
@@ -169,6 +204,12 @@ public class MapActivity extends AppCompatActivity {
         // première frame avec icônes de barres système de la mauvaise couleur.
         ThemeManager.applyTo(this, ThemeManager.read(this));
         super.onCreate(savedInstanceState);
+
+        // ComponentActivity gère elle-même la rétention non liée à la configuration.
+        // Le ViewModel conserve uniquement l'état métier nécessaire au nouvel écran.
+        mapActivityViewModel = new ViewModelProvider(this).get(MapActivityViewModel.class);
+        currentPreparedTrace = mapActivityViewModel.preparedTrace;
+        followMe = mapActivityViewModel.followMe;
 
         setContentView(R.layout.activity_map);
         EdgeToEdge.apply(this);
@@ -202,7 +243,7 @@ public class MapActivity extends AppCompatActivity {
         if (renderer != null) {
             renderer.setOnUserInteractionListener(() -> {
                 if (followMe) {
-                    followMe = false;
+                    setFollowMe(false);
                     reflectFollowButton();
                 }
             });
@@ -217,7 +258,7 @@ public class MapActivity extends AppCompatActivity {
         });
 
         btnFollow.setOnClickListener(v -> {
-            followMe = !followMe;
+            setFollowMe(!followMe);
             reflectFollowButton();
             if (followMe) {
                 lastFollowLat = Double.NaN;
@@ -233,12 +274,6 @@ public class MapActivity extends AppCompatActivity {
         btnCancelImport.setOnClickListener(v -> cancelGpxImport());
 
         tvInfo.setText(R.string.map_trace_none);
-        Object retained = getLastNonConfigurationInstance();
-        if (retained instanceof RetainedMapState) {
-            RetainedMapState saved = (RetainedMapState) retained;
-            currentPreparedTrace = saved.trace;
-            followMe = saved.followMe;
-        }
         reflectFollowButton();
         if (currentPreparedTrace != null) {
             try { drawPreparedTrace(currentPreparedTrace); }
@@ -309,12 +344,6 @@ public class MapActivity extends AppCompatActivity {
         renderer = placeholder;
     }
 
-
-
-    @Override
-    public Object onRetainNonConfigurationInstance() {
-        return new RetainedMapState(currentPreparedTrace, followMe);
-    }
 
     @Override
     protected void onDestroy() {
@@ -527,6 +556,13 @@ public class MapActivity extends AppCompatActivity {
             renderer.setMapOrientation(rotation);
             lastMapOrientationUpdateMs = now;
             reflectMapOrientationButton();
+        }
+    }
+
+    private void setFollowMe(boolean enabled) {
+        followMe = enabled;
+        if (mapActivityViewModel != null) {
+            mapActivityViewModel.setFollowMe(enabled);
         }
     }
 
@@ -797,6 +833,9 @@ public class MapActivity extends AppCompatActivity {
                 trace.minLat, trace.maxLat, trace.west, trace.east, trace.centerLon,
                 trace.pointLike, getResources().getColor(R.color.gps_green, getTheme()), 6f);
         currentPreparedTrace = trace;
+        if (mapActivityViewModel != null) {
+            mapActivityViewModel.setPreparedTrace(trace);
+        }
 
         GpxParser.Summary summary = trace.summary;
         String name = trace.trackName != null ? trace.trackName : "Trace sans nom";

@@ -55,6 +55,9 @@ jobs:
       - name: Verify accessible and adaptive user interfaces
         run: python3 tools/verify_ui_accessibility.py
 
+      - name: Verify MapActivity configuration state uses ViewModel
+        run: python3 tools/verify_map_activity_viewmodel.py
+
       - name: Verify privacy-first Android backup policy
         run: python3 tools/verify_backup_policy.py
 
