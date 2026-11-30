@@ -6,7 +6,7 @@ Application de test GNSS complète : position, satellites multi-constellations *
 
 **Écrite entièrement en Java**, interface en **XML** — volontairement, pour l'apprentissage.
 
-> **État courant — 25 novembre 2026 (LOT 8C-R2C.4, candidate préparée) :** R2B.1 ouvre les segments GPX sur la FIFO dédiée ; R2B.2 synchronise des checkpoints durables après `flush + FileDescriptor.sync()` ; R2B.3/R2B.4 récupèrent le dernier préfixe sûr dans une copie distincte sans modifier l’original ; R2C.1 conserve plusieurs sessions/segments dans `recovery.registry` ; R2C.2 publie les copies récupérées via une transaction SAF relue et vérifiée (taille + SHA-256) ; R2C.3 ajoute une reprise WorkManager persistante, bornée à cinq tentatives automatiques, une relance utilisateur et un bandeau de diagnostic ; R2C.4 enregistre séparément les copies locales déjà publiées et acquittées, avec une conservation minimale de 30 jours et un seuil indicatif de 512 Mio. **Aucune suppression automatique n'est activée** : les copies privées non publiées et les sources interrompues restent hors registre de rétention. La candidate passe **50 suites JVM / 1 715 assertions, 0 échec**, ainsi que les audits statiques Android (17 XML, 95 Java), cartographie (113 fichiers), ouverture, checkpoint, récupération, publication SAF, retry et rétention. Aucune compilation Android n’est lancée par l’assistant : l’utilisateur la réalise localement ; R2C.3 est confirmé compilé, R2C.4 est à compiler après remplacement. Les essais sur téléphone, ADB et fournisseurs SAF réels restent explicitement reportés (dossier MAJ12). Aucun fichier GitHub n’a été modifié par l’assistant.
+> **État courant — 30 novembre 2026 (LOT 8C-R2C.5-AAPT.1 + correctif R2C.5-LINT.1 en attente de CI) :** R2C.5 ajoute l'écran consultatif de gestion des copies récupérées ; AAPT.1 a corrigé les apostrophes Android non échappées dans les ressources. Le rapport GitHub post-AAPT.1 transmis ensuite bloque sur un seul `WrongConstant` dans `RecoveryManagementActivity.java` (`TextView.setBreakStrategy(Layout.BREAK_STRATEGY_HIGH_QUALITY)`), avec 215 avertissements. Le correctif LINT.1 supprime cet appel redondant, car `TextView` utilise déjà `BREAK_STRATEGY_HIGH_QUALITY` par défaut, et ajoute une garde structurelle. **Compilation Android et Lint après LINT.1 : à confirmer par l'utilisateur dans GitHub Actions.** La base R2C.5-AAPT.1 avait 51 suites JVM / 1 740 assertions et les audits statiques documentés ; ces résultats antérieurs ne valent pas validation de la nouvelle exécution Android. L'utilisateur effectue toutes les compilations Android via GitHub ; l'assistant ne lance ni Gradle, ni `assembleDebug`, ni `lintDebug`. Aucun fichier GitHub n'a été modifié par l'assistant. Le dossier de reprise courant est `docs/DOSSIER-REPRISE-ULTRA-EXHAUSTIF-2026-11-30-MAJ15.md`.
 
 > Les mentions de `osmdroid` et Mapnik dans l'historique des premières étapes ci-dessous sont historiques. Depuis le LOT 7G, aucun moteur raster/osmdroid n'est présent dans le code Android actif ; voir la section d'état réel et `docs/LOT_7G_CARTOGRAPHIE_LOCALE_ET_PIPELINE_GNSS.md`.
 
@@ -29,7 +29,7 @@ Application de test GNSS complète : position, satellites multi-constellations *
 | Android Lint | Après corrections API 31 et API 33, **succès rapporté par l'utilisateur** ; numéro du run, SHA et rapport Lint final restent à archiver |
 | Validation sur appareil | **Non réalisée / non documentée ici** ; ne pas assimiler une CI verte à un essai GNSS réel |
 
-Ce tableau et le paragraphe ci-dessus décrivent un état historique du LOT 8B, et non la candidate R2C.3. Pour l’état opérationnel courant, consulter le bloc d’état au début de ce README et le dossier MAJ12. À la date du LOT 8B, les 38 suites JVM étaient compilées ensemble puis exécutées individuellement dans des processus séparés. Le test du pipeline GNSS utilise maintenant une barrière FIFO : le compteur `completed` est lu depuis un événement placé après les callbacks à vérifier, et non immédiatement après un signal émis à l'intérieur du callback. Ces tests vérifient les parties Java autonomes ; ils **ne remplacent pas** une compilation Android complète, un émulateur ou un essai GNSS/cartographique sur téléphone.
+Ce tableau et le paragraphe ci-dessus décrivent un état historique du LOT 8B, et non la candidate R2C.3. Pour l’état opérationnel courant, consulter le bloc d’état au début de ce README et le dossier MAJ15 (R2C.5-AAPT.1 + LINT.1). À la date du LOT 8B, les 38 suites JVM étaient compilées ensemble puis exécutées individuellement dans des processus séparés. Le test du pipeline GNSS utilise maintenant une barrière FIFO : le compteur `completed` est lu depuis un événement placé après les callbacks à vérifier, et non immédiatement après un signal émis à l'intérieur du callback. Ces tests vérifient les parties Java autonomes ; ils **ne remplacent pas** une compilation Android complète, un émulateur ou un essai GNSS/cartographique sur téléphone.
 
 ### Cartographie locale — lots 7A à 7G
 
@@ -71,7 +71,7 @@ Une première étape de durcissement est préparée dans `docs/LOT_8C_R1_JOURNAL
 - **Ce snapshot R1 n'a pas encore été compilé contre le SDK Android ni exécuté sur GitHub Actions.** Ne pas confondre ces résultats JVM avec une validation Android.
 - Le checkpoint GPX réel et la réparation du XML après crash ne sont pas encore implémentés : ils sont prévus dans le LOT 8C-R2. Les tâches persistantes seront traitées en R3.
 
-Ce relevé décrit l'état historique du lot R1. Il est dépassé par les lots R2A à R2C.2 ; pour l'état opérationnel, les livraisons, les résultats exacts et les tâches à venir, consulter le dossier de reprise MAJ10. La campagne réelle sur appareil/ADB y est toujours notée comme reportée, et non réalisée.
+Ce relevé décrit l'état historique du lot R1. Il est dépassé par les lots R2A à R2C.2 ; pour l'état opérationnel, les livraisons, les résultats exacts et les tâches à venir, consulter le dossier de reprise MAJ15. La campagne réelle sur appareil/ADB y est toujours notée comme reportée, et non réalisée.
 
 ### ⚠️ À valider avant diffusion
 
@@ -1474,7 +1474,7 @@ La lecture du registre et les contrôles locaux sont effectués sur un executor 
 
 Validation de la candidate : 51 suites JVM / 1 740 assertions / 0 échec ; audit Android statique 18 XML / 97 Java ; audit cartographique 116 fichiers ; tous les contrats async-open, checkpoint, récupération, publication SAF, retry, rétention et gestion réussis. L'utilisateur compile Android localement ; aucune compilation Android n'a été lancée durant la préparation.
 
-Voir `docs/LOT-8C-R2C5-GESTION-COPIES-RECUPEREES.md` et `docs/DOSSIER-REPRISE-ULTRA-EXHAUSTIF-2026-11-25-MAJ13.md`.
+Voir `docs/LOT-8C-R2C5-GESTION-COPIES-RECUPEREES.md` et `docs/DOSSIER-REPRISE-ULTRA-EXHAUSTIF-2026-11-30-MAJ15.md`.
 
 ---
 

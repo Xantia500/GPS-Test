@@ -278,8 +278,10 @@ public final class RecoveryManagementActivity extends AppCompatActivity {
         line.setPadding(0, dp(3), 0, dp(3));
         if (bold) line.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         if (selectable) {
+            // TextView utilise déjà BREAK_STRATEGY_HIGH_QUALITY par défaut.
+            // Ne pas fixer explicitement la stratégie ici : cela est redondant et
+            // déclenchait le contrôle Lint WrongConstant avec les constantes Layout.
             line.setTextIsSelectable(true);
-            line.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_HIGH_QUALITY);
         }
         parent.addView(line, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));

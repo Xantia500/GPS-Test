@@ -90,6 +90,8 @@ def main() -> int:
             "l'écran distingue preuve historique et vérification SAF en direct")
     require("setTextIsSelectable(true)" in activity,
             "URI et empreintes peuvent être sélectionnées et copiées par l'utilisateur")
+    require("setBreakStrategy(" not in activity,
+            "TextView conserve sa stratégie de coupure par défaut sans WrongConstant")
     require("retention_review_due" in activity and "retention_review_after" in activity
             and "retention_clock_warning" in activity,
             "l'écran distingue échéance, durée restante et horloge incohérente")

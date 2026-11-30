@@ -1,0 +1,46 @@
+GPS-Test — LOT 8C-R2C.5-LINT.1 — Relevé de livraison
+Date : 30 novembre 2026
+Base : LOT 8C-R2C.5-AAPT.1
+
+PROBLEME RECU DE GITHUB ACTIONS
+- :app:lintDebug FAILED
+- RecoveryManagementActivity.java, ligne indiquée 282 dans le rapport
+- Lint WrongConstant sur TextView.setBreakStrategy(Layout.BREAK_STRATEGY_HIGH_QUALITY)
+- 1 erreur, 215 avertissements
+- BUILD FAILED
+
+CORRECTION PREPAREE
+- Suppression du seul appel setBreakStrategy() redondant.
+- TextView utilise déjà BREAK_STRATEGY_HIGH_QUALITY par défaut.
+- setTextIsSelectable(true) conservé.
+- Aucun nouveau symbole Android API 29 ajouté ; minSdk reste 24.
+- Garde ajoutée dans verify_gpx_recovery_management.py pour empêcher la réintroduction de l'appel dans RecoveryManagementActivity.
+
+CONTROLES STATIQUES EXECUTES APRES LE CORRECTIF
+- verify_gpx_recovery_management.py : OK ; contrat de l'écran, sélection/copie, garde anti-WrongConstant et invariants non destructifs.
+- verify_android_project.py : OK ; 18 XML, 97 sources Java, ressources AAPT2 et manifeste cohérents.
+- verify_offline_map_architecture.py : OK ; 116 fichiers, aucun moteur/provider raster.
+- verify_gpx_async_open.py : OK.
+- verify_gpx_checkpoint.py : OK.
+- verify_gpx_recovery.py : OK.
+- verify_gpx_recovery_publication.py : OK.
+- verify_gpx_recovery_retry.py : OK.
+- verify_gpx_recovery_retention.py : OK.
+
+NON RELANCE DANS CETTE PREPARATION
+- Aucune suite JVM : les 51 suites / 1 740 assertions consignées auparavant concernent le snapshot R2C.5-AAPT.1 et ne sont pas revendiquées comme relancées après LINT.1.
+- Aucun py_compile Python.
+- Aucune tâche Gradle.
+- Aucun assembleDebug.
+- Aucun lintDebug.
+- Aucune compilation Android.
+- Aucun test appareil / ADB / fournisseur SAF réel.
+
+A CONFIRMER PAR L'UTILISATEUR DANS GITHUB ACTIONS
+- SHA du commit LINT.1 et numéro/URL du run.
+- statut JVM regression tests.
+- statut Assemble debug APK.
+- statut Run Android Lint.
+- nombre et catégories exacts d'avertissements après correction.
+
+Les 215 avertissements du rapport initial ne sont pas détaillés dans l'extrait. Le message Gradle relatif à Gradle 10 est distinct de WrongConstant ; aucune migration Gradle/AGP n'est incluse dans ce correctif.
