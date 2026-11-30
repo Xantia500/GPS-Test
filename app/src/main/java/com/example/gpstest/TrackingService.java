@@ -36,11 +36,13 @@ import java.io.FileOutputStream;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * SERVICE DE PREMIER PLAN qui porte tout le GPS.
@@ -104,7 +106,6 @@ public class TrackingService extends Service {
     private final Object notificationThrottleLock = new Object();
 
     private LocationListener locationListener;
-    private GnssStatus.Callback gnssCallback;
     private OnNmeaMessageListener nmeaListener;
     // Références exactes enregistrées auprès de LocationManager. Les objets
     // délégués ci-dessus ne sont jamais passés directement au framework.
@@ -341,6 +342,16 @@ public class TrackingService extends Service {
         return GnssAcquisitionConfig.statusFreshnessMs(locationIntervalMs);
     }
 
+    /** Publie ensemble l'état, les âges, la raison et la transition du tracker. */
+    private void publishFixTrackerSnapshot(long nowElapsedMs) {
+        FixQuality.TrackerSnapshot snapshot = fixTracker.snapshot(nowElapsedMs);
+        state.setFixQualitySnapshot(snapshot);
+        state.setSignalOk(snapshot.isOk());
+        state.setFixAgeMs(snapshot.ageSinceLastGoodMs);
+        state.setLostForMs(snapshot.lostForMs);
+        state.setRejectReason(snapshot.lastReject.isOk() ? null : snapshot.lastReject.label);
+    }
+
     /** Synthèse vocale. Null si indisponible ou désactivée. */
     private VoiceAlert voice = null;
 
@@ -424,8 +435,9 @@ public class TrackingService extends Service {
                     }
                 }
                 if (locationSubscribed) {
-                    long reference = lastLocationCallbackElapsedMs > 0L
-                            ? lastLocationCallbackElapsedMs
+                    long lastCallback = latestLocationCallbackElapsedMs();
+                    long reference = lastCallback > 0L
+                            ? lastCallback
                             : locationSubscriptionSinceElapsedMs;
                     if (reference > 0L && now - reference >= LOCATION_CALLBACK_STALE_MS) {
                         String current = state.getTrackingNotice();
@@ -436,12 +448,9 @@ public class TrackingService extends Service {
                 }
             }
             synchronized (gnssProcessingLock) {
-            boolean changed = fixTracker.tick(now, gpsProviderEnabled);
-            boolean nowOk = fixTracker.isOk();
-
-            state.setSignalOk(nowOk);
-            state.setFixAgeMs(fixTracker.ageSinceLastGoodMs(now));
-            state.setLostForMs(fixTracker.lostForMs(now));
+            boolean changed = fixTracker.tick(now, gpsProviderEnabled,
+                    latestLocationCallbackElapsedMs());
+            publishFixTrackerSnapshot(now);
 
             // L'annonce vocale ne dépend PAS de changed : la grâce et le
             // rythme des rappels sont gérés par la politique, pas par les
@@ -554,7 +563,21 @@ public class TrackingService extends Service {
     /** Depuis quand l'abonnement de localisation courant est installé. */
     private volatile long locationSubscriptionSinceElapsedMs = 0L;
     /** Dernier callback de position reçu (temps monotone), 0 si aucun. */
-    private volatile long lastLocationCallbackElapsedMs = 0L;
+    private static final class LocationCallbackMarker {
+        final long generation;
+        final long elapsedMs;
+        LocationCallbackMarker(long generation, long elapsedMs) {
+            this.generation = generation;
+            this.elapsedMs = Math.max(0L, elapsedMs);
+        }
+    }
+    private final AtomicReference<LocationCallbackMarker> lastLocationCallbackMarker =
+            new AtomicReference<>(new LocationCallbackMarker(-1L, 0L));
+    /** Horloges d'entrée du callback courant ; accès sous gnssProcessingLock uniquement. */
+    private long activeLocationCallbackReceivedElapsedMs = 0L;
+    private long activeNmeaCallbackReceivedElapsedMs = 0L;
+    private long activeNmeaCallbackReceivedElapsedNanos = 0L;
+    private long activeNmeaCallbackReceivedWallMs = 0L;
     /** Âge au-delà duquel on signale l'absence de callback, sans réinitialiser
      * un abonnement accepté : un silence peut simplement être un tunnel ou
      * une mauvaise visibilité du ciel. */
@@ -638,7 +661,7 @@ public class TrackingService extends Service {
         try {
             // Les callbacks de localisation, satellites et NMEA sont traités
             // dans une file sérielle commune, distincte des workers de stockage.
-            gnssEventPipeline = new GnssEventPipeline();
+            gnssEventPipeline = new GnssEventPipeline(state::setGnssPipelineSnapshot);
             if (!gnssEventPipeline.start()) {
                 throw new IllegalStateException("Impossible de démarrer la file GNSS");
             }
@@ -843,6 +866,11 @@ public class TrackingService extends Service {
     private void stopBecauseLocationPermissionWasRevoked() {
         if (!running) return;
         running = false;
+        synchronized (gnssProcessingLock) {
+            fixTracker.forceLoss(android.os.SystemClock.elapsedRealtime(),
+                    FixQuality.TransitionCause.PROVIDER_DISABLED);
+            publishFixTrackerSnapshot(android.os.SystemClock.elapsedRealtime());
+        }
         state.setUserWantsTracking(false);
         state.setSignalOk(false);
         state.markFixUnavailable(false);
@@ -907,6 +935,11 @@ public class TrackingService extends Service {
                 persistSession();          // reste dirty=true : interruption constatée
             }
             running = false;
+            synchronized (gnssProcessingLock) {
+                fixTracker.forceLoss(android.os.SystemClock.elapsedRealtime(),
+                        FixQuality.TransitionCause.EXPLICIT_RESET);
+                publishFixTrackerSnapshot(android.os.SystemClock.elapsedRealtime());
+            }
             state.setUserWantsTracking(false);
             state.setRecording(false);
             state.setSuspended(false);
@@ -1182,6 +1215,11 @@ public class TrackingService extends Service {
                 state.setTrackingNotice("GPS désactivé ou indisponible dans les réglages du téléphone");
             }
             state.setUserWantsTracking(false);
+            synchronized (gnssProcessingLock) {
+                fixTracker.forceLoss(android.os.SystemClock.elapsedRealtime(),
+                        FixQuality.TransitionCause.PROVIDER_DISABLED);
+                publishFixTrackerSnapshot(android.os.SystemClock.elapsedRealtime());
+            }
             state.setSignalOk(false);
             state.notifyChanged();
             stopForegroundCompat(true);
@@ -1197,6 +1235,9 @@ public class TrackingService extends Service {
         running = true;
         state.setUserWantsTracking(true);
         state.resetSession(System.currentTimeMillis(), android.os.SystemClock.elapsedRealtime());
+        if (gnssEventPipeline != null) {
+            state.setGnssPipelineSnapshot(gnssEventPipeline.snapshot());
+        }
         state.setGpxSegment(0);
         state.clearExpertNmeaLines();
         state.setRawMeasurementsPreview("");
@@ -1406,18 +1447,16 @@ public class TrackingService extends Service {
             state.setTrackingNotice(SUBSCRIPTION_NOTICE_PREFIX + " partiels (" + missing.trim()
                     + ") ; nouvelle tentative automatique.");
         }
+        // Cette méthode est appelée sous gnssProcessingLock. Activer ici,
+        // avant de libérer le verrou, évite de perdre les premiers callbacks
+        // déjà placés dans la FIFO pendant l'inscription : un événement
+        // pouvait sinon passer avant la tâche d'activation et être rejeté.
         GnssEventPipeline activePipeline = gnssEventPipeline;
-        if (activePipeline != null) {
-            final long generation = gnssSubscriptionGeneration.get();
-            if (!activePipeline.post(() -> {
-                if (generation == gnssSubscriptionGeneration.get()
-                        && running && !serviceDestroying && !state.isSuspended()) {
-                    gnssCallbacksEnabled = true;
-                    publishGnssSubscriptionSnapshot();
-                }
-            })) {
-                state.setTrackingNotice("File GNSS indisponible : callbacks non activés.");
-            }
+        if (activePipeline != null && activePipeline.isRunning()) {
+            gnssCallbacksEnabled = true;
+        } else {
+            gnssCallbacksEnabled = false;
+            state.setTrackingNotice("File GNSS indisponible : callbacks non activés.");
         }
         subscribeRawMeasurementsIfNeeded();
         publishGnssSubscriptionSnapshot();
@@ -1441,7 +1480,7 @@ public class TrackingService extends Service {
         if (locationManager == null) {
             locationSubscribed = false;
             locationSubscriptionSinceElapsedMs = 0L;
-            lastLocationCallbackElapsedMs = 0L;
+            resetLastLocationCallbackMarker();
             gnssStatusSubscribed = false;
             nmeaSubscribed = false;
             registeredLocationListener = null;
@@ -1466,7 +1505,7 @@ public class TrackingService extends Service {
         registeredNmeaListener = null;
         locationSubscribed = false;
         locationSubscriptionSinceElapsedMs = 0L;
-        lastLocationCallbackElapsedMs = 0L;
+        resetLastLocationCallbackMarker();
         gnssStatusSubscribed = false;
         nmeaSubscribed = false;
         subscribed = false;
@@ -1553,7 +1592,9 @@ public class TrackingService extends Service {
         // batterie. C'est exactement le harcèlement qu'on veut éviter.
         // ══════════════════════════════════════════════════════════════
         synchronized (gnssProcessingLock) {
-            fixTracker.forceLoss();
+            fixTracker.forceLoss(android.os.SystemClock.elapsedRealtime(),
+                    FixQuality.TransitionCause.TRACKING_SUSPENDED);
+            publishFixTrackerSnapshot(android.os.SystemClock.elapsedRealtime());
             lossPolicy.reset();
             pendingSegmentBreak = true;
             sampler.breakSegment();
@@ -1585,7 +1626,9 @@ public class TrackingService extends Service {
         // complète (3 fixes cohérents) est de nouveau obligatoire.
         // ══════════════════════════════════════════════════════════════
         synchronized (gnssProcessingLock) {
-            fixTracker.forceLoss();
+            fixTracker.forceLoss(android.os.SystemClock.elapsedRealtime(),
+                    FixQuality.TransitionCause.TRACKING_RESUMED);
+            publishFixTrackerSnapshot(android.os.SystemClock.elapsedRealtime());
             lossPolicy.reset();
             state.setSuspended(false);
             publishGnssSubscriptionSnapshot();
@@ -2918,7 +2961,8 @@ public class TrackingService extends Service {
     private void updateRawLoggerState(RawMeasurementsCsvLogger.Snapshot snapshot) {
         if (snapshot == null) return;
         state.setRawCsvCounters(snapshot.eventsReceived, snapshot.rowsQueued,
-                snapshot.rowsPending, snapshot.rowsWritten, snapshot.rowsDropped);
+                snapshot.rowsPending, snapshot.rowsWritten, snapshot.rowsDropped,
+                snapshot.oversizedRowsDropped);
         state.setRawCsvDurabilityWarning(snapshot.durabilityWarning);
     }
 
@@ -3336,75 +3380,218 @@ public class TrackingService extends Service {
 
             @Override
             public void onLocationChanged(@NonNull Location location) {
-                final long startedNanos = android.os.SystemClock.elapsedRealtimeNanos();
-                boolean dispatched = false;
-                try {
-                    synchronized (gnssProcessingLock) {
-                        if (current() && locationListener != null) {
-                            dispatched = true;
-                            locationListener.onLocationChanged(location);
-                        }
-                    }
-                } finally {
-                    if (dispatched) {
-                        state.recordLocationProcessingDuration(Math.max(0L,
-                                android.os.SystemClock.elapsedRealtimeNanos() - startedNanos));
-                        notifyTrackingStateChanged();
-                    }
+                if (location == null) return;
+                final long callbackReceivedElapsedMs = android.os.SystemClock.elapsedRealtime();
+                final Location detached;
+                try { detached = new Location(location); }
+                catch (RuntimeException invalid) {
+                    GnssEventPipeline pipeline = gnssEventPipeline;
+                    if (pipeline != null) pipeline.reject(GnssEventPipeline.Channel.POSITION);
+                    return;
                 }
+                dispatchLocationCallback(generation, Collections.singletonList(detached),
+                        callbackReceivedElapsedMs);
             }
 
             @Override
             public void onLocationChanged(@NonNull List<Location> locations) {
                 if (locations == null || locations.isEmpty()) return;
-                final long startedNanos = android.os.SystemClock.elapsedRealtimeNanos();
-                boolean dispatched = false;
+                final long callbackReceivedElapsedMs = android.os.SystemClock.elapsedRealtime();
+                final List<Location> detached;
                 try {
-                    synchronized (gnssProcessingLock) {
-                        if (!current() || locationListener == null) return;
-                        dispatched = true;
-                        for (Location location : locations) {
-                            if (location != null) locationListener.onLocationChanged(location);
-                        }
-                    }
-                } finally {
-                    if (dispatched) {
-                        state.recordLocationProcessingDuration(Math.max(0L,
-                                android.os.SystemClock.elapsedRealtimeNanos() - startedNanos));
-                        notifyTrackingStateChanged();
-                    }
+                    detached = LocationBatchOrdering.copyAndOrder(locations);
+                } catch (IllegalArgumentException oversizedBatch) {
+                    GnssEventPipeline pipeline = gnssEventPipeline;
+                    if (pipeline != null) pipeline.reject(GnssEventPipeline.Channel.POSITION);
+                    android.util.Log.w("TrackingService",
+                            "Batch Location ignoré : limite de " + LocationBatchOrdering.MAX_BATCH_LOCATIONS
+                                    + " positions dépassée");
+                    return;
+                } catch (RuntimeException invalidBatch) {
+                    GnssEventPipeline pipeline = gnssEventPipeline;
+                    if (pipeline != null) pipeline.reject(GnssEventPipeline.Channel.POSITION);
+                    return;
                 }
+                dispatchLocationCallback(generation, detached, callbackReceivedElapsedMs);
             }
 
             @Override
             public void onProviderDisabled(@NonNull String provider) {
-                synchronized (gnssProcessingLock) {
-                    if (current() && locationListener != null) {
-                        locationListener.onProviderDisabled(provider);
+                final String safeProvider = provider == null ? LocationManager.GPS_PROVIDER : provider;
+                GnssEventPipeline pipeline = gnssEventPipeline;
+                if (pipeline == null) return;
+                pipeline.dispatchCallback(GnssEventPipeline.Channel.INTERNAL, () -> {
+                    synchronized (gnssProcessingLock) {
+                        if (current() && locationListener != null && running
+                                && !serviceDestroying && gnssCallbacksEnabled && !state.isSuspended()) {
+                            locationListener.onProviderDisabled(safeProvider);
+                        }
                     }
-                }
+                });
             }
 
             @Override
             public void onProviderEnabled(@NonNull String provider) {
-                synchronized (gnssProcessingLock) {
-                    if (current() && locationListener != null) {
-                        locationListener.onProviderEnabled(provider);
+                final String safeProvider = provider == null ? LocationManager.GPS_PROVIDER : provider;
+                GnssEventPipeline pipeline = gnssEventPipeline;
+                if (pipeline == null) return;
+                pipeline.dispatchCallback(GnssEventPipeline.Channel.INTERNAL, () -> {
+                    synchronized (gnssProcessingLock) {
+                        if (current() && locationListener != null && running
+                                && !serviceDestroying && gnssCallbacksEnabled && !state.isSuspended()) {
+                            locationListener.onProviderEnabled(safeProvider);
+                        }
                     }
-                }
+                });
             }
 
             @Override
             @SuppressWarnings("deprecation")
             public void onStatusChanged(@NonNull String provider, int status,
                                         @Nullable Bundle extras) {
-                synchronized (gnssProcessingLock) {
-                    if (current() && locationListener != null) {
-                        locationListener.onStatusChanged(provider, status, extras);
-                    }
-                }
+                // Le statut historique du provider ne détermine pas la qualité GNSS.
             }
         };
+    }
+
+    /** Un seul événement de file par callback/batch ; l'heure d'entrée est conservée. */
+    private void dispatchLocationCallback(long generation, List<Location> locations,
+                                          long callbackReceivedElapsedMs) {
+        GnssEventPipeline pipeline = gnssEventPipeline;
+        if (pipeline == null || locations == null || locations.isEmpty()) return;
+        final long fixAgeAtReceiptMs = LocationBatchOrdering.fixAgeAtReceiptMs(
+                locations, callbackReceivedElapsedMs);
+        boolean accepted = pipeline.dispatchCallback(GnssEventPipeline.Channel.POSITION, () -> {
+            final long startedNanos = android.os.SystemClock.elapsedRealtimeNanos();
+            boolean dispatched = false;
+            try {
+                synchronized (gnssProcessingLock) {
+                    if (locationCallbackGeneration.isCurrent(generation)
+                            && locationListener != null && running && !serviceDestroying
+                            && gnssCallbacksEnabled && !state.isSuspended()) {
+                        // Un batch constitue un seul callback framework, même s'il contient
+                        // plusieurs positions. La cadence observée ne doit pas être multipliée.
+                        noteLastLocationCallbackElapsedMs(generation, callbackReceivedElapsedMs);
+                        state.recordLocationCallback(callbackReceivedElapsedMs, fixAgeAtReceiptMs);
+                        activeLocationCallbackReceivedElapsedMs = callbackReceivedElapsedMs;
+                        dispatched = true;
+                        try {
+                            for (Location location : locations) {
+                                locationListener.onLocationChanged(location);
+                            }
+                        } finally {
+                            activeLocationCallbackReceivedElapsedMs = 0L;
+                        }
+                    }
+                }
+            } finally {
+                if (dispatched) {
+                    state.recordLocationProcessingDuration(Math.max(0L,
+                            android.os.SystemClock.elapsedRealtimeNanos() - startedNanos));
+                    notifyTrackingStateChanged();
+                }
+            }
+        });
+        if (accepted && running && !serviceDestroying && gnssCallbacksEnabled
+                && !state.isSuspended()) {
+            // Marqueur atomique par génération : il est visible au watchdog sans
+            // attendre le verrou métier détenu par le worker. Une génération
+            // invalidée ne peut pas écraser le marqueur de la suivante.
+            noteLastLocationCallbackElapsedMs(generation, callbackReceivedElapsedMs);
+        }
+    }
+
+    private long latestLocationCallbackElapsedMs() {
+        LocationCallbackMarker marker = lastLocationCallbackMarker.get();
+        return marker.generation == locationCallbackGeneration.snapshot()
+                ? marker.elapsedMs : 0L;
+    }
+
+    private void resetLastLocationCallbackMarker() {
+        lastLocationCallbackMarker.set(new LocationCallbackMarker(
+                locationCallbackGeneration.snapshot(), 0L));
+    }
+
+    private void noteLastLocationCallbackElapsedMs(long generation, long elapsedMs) {
+        if (elapsedMs <= 0L || !locationCallbackGeneration.isCurrent(generation)) return;
+        while (true) {
+            LocationCallbackMarker previous = lastLocationCallbackMarker.get();
+            // Les générations sont monotones ; un callback ancien ne peut pas
+            // remplacer un marqueur issu d'un abonnement plus récent.
+            if (previous.generation > generation) return;
+            long candidateElapsed = previous.generation == generation
+                    ? Math.max(previous.elapsedMs, elapsedMs) : elapsedMs;
+            LocationCallbackMarker next = new LocationCallbackMarker(generation, candidateElapsed);
+            if (lastLocationCallbackMarker.compareAndSet(previous, next)) return;
+        }
+    }
+
+    /** Capture le statut framework dans un objet indépendant avant le retour du callback OEM. */
+    private static final class SatelliteStatusFrame {
+        final List<SatInfo> satellites;
+        final int seen;
+        final int used;
+        final int activeConstellations;
+        final float bestCn0;
+        final long elapsedMs;
+
+        SatelliteStatusFrame(List<SatInfo> satellites, int seen, int used,
+                int activeConstellations, float bestCn0, long elapsedMs) {
+            this.satellites = Collections.unmodifiableList(new ArrayList<>(satellites));
+            this.seen = Math.max(0, seen);
+            this.used = Math.max(0, Math.min(this.seen, used));
+            this.activeConstellations = Math.max(0, activeConstellations);
+            this.bestCn0 = Float.isFinite(bestCn0) ? Math.max(0f, bestCn0) : 0f;
+            this.elapsedMs = Math.max(0L, elapsedMs);
+        }
+    }
+
+    private SatelliteStatusFrame captureSatelliteStatus(GnssStatus status) {
+        if (status == null) throw new IllegalArgumentException("GnssStatus absent");
+        final long elapsedMs = android.os.SystemClock.elapsedRealtime();
+        final int seen = status.getSatelliteCount();
+        if (seen < 0 || seen > 256) {
+            throw new IllegalArgumentException("nombre de satellites anormal");
+        }
+        List<SatInfo> list = new ArrayList<>(seen);
+        int used = 0;
+        float best = 0f;
+        int constellationMask = 0;
+        for (int i = 0; i < seen; i++) {
+            boolean inFix = status.usedInFix(i);
+            int constellation = status.getConstellationType(i);
+            if (inFix) {
+                used++;
+                constellationMask |= bitForConstellation(constellation);
+            }
+            float cn0 = status.getCn0DbHz(i);
+            if (inFix && Float.isFinite(cn0)) best = Math.max(best, cn0);
+            double carrier = Double.NaN;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                try {
+                    if (status.hasCarrierFrequencyHz(i)) carrier = status.getCarrierFrequencyHz(i);
+                } catch (RuntimeException ignored) { /* capacité OEM facultative */ }
+            }
+            list.add(new SatInfo(Utils.constellationName(constellation), status.getSvid(i),
+                    status.getAzimuthDegrees(i), status.getElevationDegrees(i),
+                    cn0, inFix, carrier));
+        }
+        return new SatelliteStatusFrame(list, seen, used,
+                Integer.bitCount(constellationMask), best, elapsedMs);
+    }
+
+    private void processSatelliteStatus(SatelliteStatusFrame frame) {
+        state.recordSatelliteCallback(frame.elapsedMs);
+        state.publishSatelliteStatus(frame.satellites, frame.seen, frame.used,
+                frame.activeConstellations, frame.bestCn0,
+                BandSupport.bandCounters(frame.satellites),
+                DopCalculator.compute(frame.satellites), frame.elapsedMs);
+        if (frame.seen > state.getMaxSatellitesSeen()) state.setMaxSatellitesSeen(frame.seen);
+        if (frame.bestCn0 > state.getMaxCn0Seen()) state.setMaxCn0Seen(frame.bestCn0);
+        // Les capacités officielles du chipset restent distinctes des fréquences observées.
+        refreshBandSupport(frame.satellites);
+        notifyTrackingStateChanged();
+        maybeUpdateNotification();
     }
 
     /** Fabrique un callback satellites qui ignore les événements d'un ancien abonnement. */
@@ -3417,44 +3604,39 @@ public class TrackingService extends Service {
 
             @Override
             public void onSatelliteStatusChanged(@NonNull GnssStatus status) {
-                final long startedNanos = android.os.SystemClock.elapsedRealtimeNanos();
-                boolean dispatched = false;
-                try {
-                    synchronized (gnssProcessingLock) {
-                        if (current() && gnssCallback != null) {
-                            dispatched = true;
-                            gnssCallback.onSatelliteStatusChanged(status);
+                final SatelliteStatusFrame frame;
+                try { frame = captureSatelliteStatus(status); }
+                catch (RuntimeException invalid) {
+                    GnssEventPipeline pipeline = gnssEventPipeline;
+                    if (pipeline != null) pipeline.reject(GnssEventPipeline.Channel.SATELLITE);
+                    return;
+                }
+                GnssEventPipeline pipeline = gnssEventPipeline;
+                if (pipeline == null) return;
+                pipeline.dispatchCallback(GnssEventPipeline.Channel.SATELLITE, () -> {
+                    final long startedNanos = android.os.SystemClock.elapsedRealtimeNanos();
+                    boolean dispatched = false;
+                    try {
+                        synchronized (gnssProcessingLock) {
+                            if (current() && running && !serviceDestroying
+                                    && gnssCallbacksEnabled && !state.isSuspended()) {
+                                dispatched = true;
+                                processSatelliteStatus(frame);
+                            }
+                        }
+                    } finally {
+                        if (dispatched) {
+                            state.recordSatelliteProcessingDuration(Math.max(0L,
+                                    android.os.SystemClock.elapsedRealtimeNanos() - startedNanos));
+                            notifyTrackingStateChanged();
                         }
                     }
-                } finally {
-                    if (dispatched) {
-                        state.recordSatelliteProcessingDuration(Math.max(0L,
-                                android.os.SystemClock.elapsedRealtimeNanos() - startedNanos));
-                        notifyTrackingStateChanged();
-                    }
-                }
+                });
             }
 
-            @Override
-            public void onStarted() {
-                synchronized (gnssProcessingLock) {
-                    if (current() && gnssCallback != null) gnssCallback.onStarted();
-                }
-            }
-
-            @Override
-            public void onStopped() {
-                synchronized (gnssProcessingLock) {
-                    if (current() && gnssCallback != null) gnssCallback.onStopped();
-                }
-            }
-
-            @Override
-            public void onFirstFix(int ttffMillis) {
-                synchronized (gnssProcessingLock) {
-                    if (current() && gnssCallback != null) gnssCallback.onFirstFix(ttffMillis);
-                }
-            }
+            @Override public void onStarted() { }
+            @Override public void onStopped() { }
+            @Override public void onFirstFix(int ttffMillis) { }
         };
     }
 
@@ -3462,22 +3644,48 @@ public class TrackingService extends Service {
     private OnNmeaMessageListener createRegisteredNmeaListener() {
         final long generation = nmeaCallbackGeneration.snapshot();
         return (message, timestamp) -> {
-            final long startedNanos = android.os.SystemClock.elapsedRealtimeNanos();
-            boolean dispatched = false;
-            try {
-                synchronized (gnssProcessingLock) {
-                    if (nmeaCallbackGeneration.isCurrent(generation) && nmeaListener != null) {
-                        dispatched = true;
-                        nmeaListener.onNmeaMessage(message, timestamp);
+            if (message == null) return;
+            if (message.length() > NmeaParser.MAX_SENTENCE_LENGTH_CHARS) {
+                GnssEventPipeline pipeline = gnssEventPipeline;
+                if (pipeline != null) pipeline.reject(GnssEventPipeline.Channel.NMEA);
+                return;
+            }
+            final String detachedMessage = message;
+            final long detachedTimestamp = timestamp;
+            final long callbackReceivedElapsedMs = android.os.SystemClock.elapsedRealtime();
+            final long callbackReceivedElapsedNanos = android.os.SystemClock.elapsedRealtimeNanos();
+            final long callbackReceivedWallMs = System.currentTimeMillis();
+            GnssEventPipeline pipeline = gnssEventPipeline;
+            if (pipeline == null) return;
+            pipeline.dispatchCallback(GnssEventPipeline.Channel.NMEA, () -> {
+                final long startedNanos = android.os.SystemClock.elapsedRealtimeNanos();
+                boolean dispatched = false;
+                try {
+                    synchronized (gnssProcessingLock) {
+                        if (nmeaCallbackGeneration.isCurrent(generation) && nmeaListener != null
+                                && running && !serviceDestroying && gnssCallbacksEnabled
+                                && !state.isSuspended()) {
+                            dispatched = true;
+                            activeNmeaCallbackReceivedElapsedMs = callbackReceivedElapsedMs;
+                            activeNmeaCallbackReceivedElapsedNanos = callbackReceivedElapsedNanos;
+                            activeNmeaCallbackReceivedWallMs = callbackReceivedWallMs;
+                            try {
+                                nmeaListener.onNmeaMessage(detachedMessage, detachedTimestamp);
+                            } finally {
+                                activeNmeaCallbackReceivedElapsedMs = 0L;
+                                activeNmeaCallbackReceivedElapsedNanos = 0L;
+                                activeNmeaCallbackReceivedWallMs = 0L;
+                            }
+                        }
+                    }
+                } finally {
+                    if (dispatched) {
+                        state.recordNmeaProcessingDuration(Math.max(0L,
+                                android.os.SystemClock.elapsedRealtimeNanos() - startedNanos));
+                        notifyTrackingStateChanged();
                     }
                 }
-            } finally {
-                if (dispatched) {
-                    state.recordNmeaProcessingDuration(Math.max(0L,
-                            android.os.SystemClock.elapsedRealtimeNanos() - startedNanos));
-                    notifyTrackingStateChanged();
-                }
-            }
+            });
         };
     }
 
@@ -3525,17 +3733,14 @@ public class TrackingService extends Service {
                         state.snapshotReceiverDop();
                 // Android donne getElapsedRealtimeNanos() en NANOsecondes.
                 // On convertit une seule fois en MILLIsecondes pour les
-                // politiques de durée et l'ancre GPX. Une Location fabriquée
-                // par un test/ancien fournisseur peut exceptionnellement
-                // fournir 0 : dans ce cas, l'instant de réception est le
-                // meilleur repli disponible, sans mélanger les unités.
+                // politiques de durée et l'ancre GPX. Une Location sans temps
+                // monotone exploitable utilise l'heure réelle de livraison du
+                // callback, jamais l'heure de traitement après attente FIFO.
+                final long callbackReceivedElapsedMs = activeLocationCallbackReceivedElapsedMs > 0L
+                        ? activeLocationCallbackReceivedElapsedMs : nowElapsed;
                 final long fixElapsedNanos = location.getElapsedRealtimeNanos();
                 final long fixElapsed = fixElapsedNanos > 0L
-                        ? fixElapsedNanos / 1_000_000L : nowElapsed;
-                final long fixAgeAtDeliveryMs = fixElapsedNanos > 0L && nowElapsed >= fixElapsed
-                        ? nowElapsed - fixElapsed : -1L;
-                lastLocationCallbackElapsedMs = nowElapsed;
-                state.recordLocationCallback(nowElapsed, fixAgeAtDeliveryMs);
+                        ? fixElapsedNanos / 1_000_000L : callbackReceivedElapsedMs;
                 final TrackingState.SatelliteSnapshot satelliteStatus =
                         state.snapshotSatelliteStatus();
                 final long nowWall = System.currentTimeMillis();
@@ -3589,12 +3794,10 @@ public class TrackingService extends Service {
                 //     laissait l'écran afficher une position figée.
                 // ══════════════════════════════════════════════════════════
                 FixQuality.Decision d = fixTracker.onFix(lat, lon, acc,
-                        fixElapsed, nowElapsed, satsUsed, activeConstellations, altitudeAvailable);
+                        fixElapsed, nowElapsed, satsUsed, activeConstellations, altitudeAvailable,
+                        callbackReceivedElapsedMs);
 
-                state.setSignalOk(fixTracker.isOk());
-                state.setFixAgeMs(fixTracker.ageSinceLastGoodMs(nowElapsed));
-                state.setLostForMs(fixTracker.lostForMs(nowElapsed));
-                state.setRejectReason(d.accept ? null : d.reason.label);
+                publishFixTrackerSnapshot(nowElapsed);
 
                 // Les champs de position sont mis à jour SEULEMENT si le fix
                 // est recevable. Sinon l'écran garde la dernière valeur
@@ -3783,7 +3986,9 @@ public class TrackingService extends Service {
                 // d'annonce sait qu'il ne faut PAS parler dans ce cas
                 // (userDisabled) — le lui dire toutes les 30 s serait du
                 // harcèlement pour une décision qu'il a lui-même prise.
-                fixTracker.forceLoss();
+                fixTracker.forceLoss(android.os.SystemClock.elapsedRealtime(),
+                        FixQuality.TransitionCause.PROVIDER_DISABLED);
+                publishFixTrackerSnapshot(android.os.SystemClock.elapsedRealtime());
                 pendingSegmentBreak = true;
                 sampler.breakSegment();
                 state.markFixUnavailable(false);
@@ -3816,83 +4021,6 @@ public class TrackingService extends Service {
                                         @Nullable Bundle extras) {
                 // Aucun changement d'état : GnssStatus et les fixes déterminent
                 // la qualité réelle du récepteur.
-            }
-        };
-
-        gnssCallback = new GnssStatus.Callback() {
-            @Override
-            public void onSatelliteStatusChanged(@NonNull GnssStatus status) {
-                if (!running || serviceDestroying || !gnssCallbacksEnabled || state.isSuspended()) return;
-                synchronized (gnssProcessingLock) {
-                if (!running || serviceDestroying || !gnssCallbacksEnabled || state.isSuspended()) return;
-                // HORODATAGE DE CETTE INFORMATION.
-                //
-                // Le GnssStatus n'est pas atomique avec le fix : il peut être
-                // livré avant ou après. On retient le moment où on l'a reçu,
-                // pour pouvoir dire honnêtement « ce chiffre a N secondes »
-                // au lieu de faire semblant qu'il est instantané.
-                final long statusElapsedMs = android.os.SystemClock.elapsedRealtime();
-                state.recordSatelliteCallback(statusElapsedMs);
-
-                List<SatInfo> list = new ArrayList<>();
-                int used = 0;
-                float best = 0f;
-
-                // CONSTELLATIONS RÉELLEMENT ACTIVES.
-                //
-                // Compteur SÉPARÉ, et non un ensemble construit après coup :
-                // on ajoute un type de constellation ICI, uniquement s'il a
-                // au moins un satellite utilisé dans la solution. Un système
-                // présent dans le ciel mais sans satellite utilisé ne coûte
-                // pas d'inconnue d'horloge et ne doit donc pas relever le
-                // minimum requis.
-                //
-                // Bitmask plutôt qu'un Set<Integer> : aucun objet créé à
-                // chaque seconde.
-                int constellationMask = 0;
-
-                for (int i = 0; i < status.getSatelliteCount(); i++) {
-                    boolean u = status.usedInFix(i);
-                    if (u) {
-                        used++;
-                        constellationMask |= bitForConstellation(
-                                status.getConstellationType(i));
-                    }
-                    float cn0 = status.getCn0DbHz(i);
-                    if (u) best = Math.max(best, cn0);
-
-                    double carrier = Double.NaN;
-                    // GnssStatus.hasCarrierFrequencyHz est API 26 (minSdk 24)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        if (status.hasCarrierFrequencyHz(i)) {
-                            carrier = status.getCarrierFrequencyHz(i);
-                        }
-                    }
-                    list.add(new SatInfo(
-                            Utils.constellationName(status.getConstellationType(i)),
-                            status.getSvid(i),
-                            status.getAzimuthDegrees(i),
-                            status.getElevationDegrees(i),
-                            cn0, u, carrier));
-                }
-
-                int seen = status.getSatelliteCount();
-                state.publishSatelliteStatus(list, seen, used,
-                        Integer.bitCount(constellationMask), best,
-                        BandSupport.bandCounters(list), DopCalculator.compute(list),
-                        statusElapsedMs);
-
-                
-                if (seen > state.getMaxSatellitesSeen()) state.setMaxSatellitesSeen(seen);
-                if (best > state.getMaxCn0Seen()) state.setMaxCn0Seen(best);
-                // API 34+: capacités officielles du chipset (pas seulement
-                // les signaux actuellement visibles). Avant API 34, on ne
-                // peut conclure qu'à partir des fréquences observées.
-                refreshBandSupport(list);
-
-                notifyTrackingStateChanged();
-                maybeUpdateNotification();
-                }
             }
         };
 
@@ -4098,9 +4226,17 @@ public class TrackingService extends Service {
                 if (!running || serviceDestroying || !gnssCallbacksEnabled || state.isSuspended()) return;
                 synchronized (gnssProcessingLock) {
                 if (!running || serviceDestroying || !gnssCallbacksEnabled || state.isSuspended()) return;
-                // Horodatage au tout début du callback : les traitements de
-                // journalisation/parsing ne doivent pas gonfler l'intervalle observé.
-                final long nmeaElapsedMs = android.os.SystemClock.elapsedRealtime();
+                // Horloges capturées à l'entrée du callback Android, avant la FIFO.
+                // Une file chargée ne doit ni gonfler l'intervalle observé ni rajeunir
+                // artificiellement les données GGA/GSA à leur traitement.
+                final long nmeaElapsedMs = activeNmeaCallbackReceivedElapsedMs > 0L
+                        ? activeNmeaCallbackReceivedElapsedMs
+                        : android.os.SystemClock.elapsedRealtime();
+                final long nmeaElapsedNanos = activeNmeaCallbackReceivedElapsedNanos > 0L
+                        ? activeNmeaCallbackReceivedElapsedNanos
+                        : android.os.SystemClock.elapsedRealtimeNanos();
+                final long nmeaWallMs = activeNmeaCallbackReceivedWallMs > 0L
+                        ? activeNmeaCallbackReceivedWallMs : System.currentTimeMillis();
                 state.recordNmeaCallback(nmeaElapsedMs);
                 state.appendExpertNmeaLine(message);
                 RawMeasurementsCsvLogger.Options csvOptions = activeRawCsvOptions;
@@ -4111,8 +4247,7 @@ public class TrackingService extends Service {
                     // à la réception, pas déduits du champ timestamp OEM.
                     csvLogger.enqueueEvent(java.util.Collections.singletonList(
                             RawMeasurementsFormatter.nmeaCsvLine(
-                                    System.currentTimeMillis(),
-                                    android.os.SystemClock.elapsedRealtimeNanos(), message)));
+                                    nmeaWallMs, nmeaElapsedNanos, message)));
                 }
                 String type = NmeaParser.sentenceType(message);
                 if ("GSA".equals(type)) {

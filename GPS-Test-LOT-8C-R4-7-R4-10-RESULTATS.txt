@@ -1,0 +1,50 @@
+LOT 8C-R4.7 à R4.10 — résultats locaux
+Date : 30 novembre 2026
+Base : LOT 8C-R4.3 à R4.6, confirmé compilé par l'utilisateur sous GitHub.
+Candidate : R4.7 à R4.10.
+
+Tests JVM
+- 59 suites
+- 1 924 assertions réussies
+- 0 échec
+
+Audit Android statique
+- 18 fichiers XML analysés
+- 99 sources Java auditées
+- échappements AAPT2 : OK
+- ressources R : OK
+- manifeste, permissions, foreground service : OK
+- SDK compile 37.2 / target 36 / min 24 : OK
+- Edge-to-Edge : OK
+
+Architecture cartographique
+- 118 fichiers analysés
+- aucun moteur/provider de tuiles raster détecté
+- repli et sélecteur locaux : OK
+
+Contrats GNSS
+- snapshot position R4.1 : OK
+- snapshot DOP/GSA R4.2 : OK
+- snapshot GGA R4.3 : OK
+- snapshot satellites R4.4 : OK
+- cycle de vie/diagnostics R4.5–R4.6 : OK
+- transitions, ordre, watchdog R4.7 : OK
+- FIFO, batch, génération, arrêt R4.8 : OK
+- bornes NMEA/CSV/tampon Expert R4.9 : OK
+- horodatage réception et diagnostics R4.10 : OK
+
+Contrats GPX et récupération
+- ouverture asynchrone : OK
+- checkpoint : OK
+- récupération : OK
+- publication SAF : OK
+- reprise WorkManager : OK
+- rétention : OK
+- gestion des copies : OK
+- vérification des copies : OK
+
+Limites explicites
+- Aucun Gradle, assembleDebug, lintDebug ou autre build Android exécuté par l'assistant.
+- Aucun APK produit localement.
+- Aucun test instrumenté, ADB, téléphone, GNSS terrain, OEM ou fournisseur SAF réel.
+- La validation compilation/Lint R4.7–R4.10 est à effectuer par l'utilisateur via GitHub Actions.

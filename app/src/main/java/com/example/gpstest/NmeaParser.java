@@ -11,11 +11,14 @@ import java.util.Locale;
  * Infinity ou une notation Java exotique en mesure NMEA.
  */
 public final class NmeaParser {
+    /** Limite défensive : une trame NMEA standard est très inférieure à 4 Kio. */
+    public static final int MAX_SENTENCE_LENGTH_CHARS = 4096;
+
     private NmeaParser() { }
 
     /** Vérification stricte : la phrase doit contenir un checksum *HH valide. */
     public static boolean hasValidChecksum(String line) {
-        if (line == null) return false;
+        if (line == null || line.length() > MAX_SENTENCE_LENGTH_CHARS) return false;
         String s = line.trim();
         if (s.length() < 4 || s.charAt(0) != '$') return false;
         int star = s.indexOf('*');
@@ -39,7 +42,7 @@ public final class NmeaParser {
      * L'enregistrement NMEA brut conserve toujours la phrase originale.
      */
     public static boolean hasAcceptableChecksum(String line) {
-        if (line == null) return false;
+        if (line == null || line.length() > MAX_SENTENCE_LENGTH_CHARS) return false;
         String s = line.trim();
         if (s.length() < 2 || s.charAt(0) != '$') return false;
         int star = s.indexOf('*');
@@ -53,7 +56,7 @@ public final class NmeaParser {
 
     /** Type de phrase standard : GGA, GSA, RMC, GLL, VTG, ZDA, GNS, GST... */
     public static String sentenceType(String line) {
-        if (line == null) return "";
+        if (line == null || line.length() > MAX_SENTENCE_LENGTH_CHARS) return "";
         String s = line.trim();
         if (s.length() < 6 || s.charAt(0) != '$') return "";
         int comma = s.indexOf(',');
@@ -73,6 +76,7 @@ public final class NmeaParser {
     }
 
     private static String[] fields(String line) {
+        if (line == null || line.length() > MAX_SENTENCE_LENGTH_CHARS) return new String[0];
         String s = line.trim();
         int star = s.indexOf('*');
         String body = star > 0 ? s.substring(0, star) : s;

@@ -223,10 +223,15 @@ public class ExpertActivity extends AppCompatActivity {
             details.append("Abonnement mesures : inactif\n");
         }
         details.append(String.format(Locale.FRANCE,
-                "Événements de journal reçus (mesures + NMEA) : %d\nLignes confiées au worker : %d\nLignes en attente : %d\nLignes sérialisées : %d\nLignes perdues : %d\n",
+                "Événements de journal reçus (mesures + NMEA) : %d\nLignes confiées au worker : %d\nLignes en attente : %d\nLignes sérialisées : %d\nLignes perdues : %d\nLignes trop longues écartées (> %d caractères) : %d\n",
                 state.getRawCsvEventsReceived(), state.getRawCsvRowsQueued(),
                 state.getRawCsvRowsPending(), state.getRawCsvRowsWritten(),
-                state.getRawCsvRowsDropped()));
+                state.getRawCsvRowsDropped(), RawMeasurementsCsvLogger.MAX_ROW_CHARACTERS,
+                state.getRawCsvOversizedRowsDropped()));
+        details.append("Trames NMEA Expert tronquées pour affichage : ")
+                .append(state.getExpertNmeaLinesTruncated())
+                .append(" · anciennes lignes évincées de la mémoire : ")
+                .append(state.getExpertNmeaLinesEvicted()).append('\n');
         details.append("\nHorodatages de réception : UTC (ms Unix) et temps monotone (ns depuis le démarrage).\n");
         appendGnssRuntimeDiagnostics(details, android.os.SystemClock.elapsedRealtime());
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
@@ -262,6 +267,52 @@ public class ExpertActivity extends AppCompatActivity {
 
     /** Diagnostics observés par l'application ; aucun âge n'utilise l'heure civile. */
     private void appendGnssRuntimeDiagnostics(StringBuilder out, long nowElapsedMs) {
+        FixQuality.TrackerSnapshot fix = state.snapshotFixQuality();
+        out.append("\nMACHINE À ÉTATS DU FIX\n");
+        out.append("État : ").append(fix.signalState)
+                .append(" · fixes fiables consécutifs : ").append(fix.consecutiveGoodFixes)
+                .append(" · épisodes de perte : ").append(fix.lostEpisodes).append('\n');
+        out.append("Dernière raison : ")
+                .append(fix.lastReject.isOk() ? "aucun rejet" : fix.lastReject.label)
+                .append(" · âge du dernier bon fix : ")
+                .append(fix.ageSinceLastGoodMs >= 0L ? fix.ageSinceLastGoodMs + " ms" : "inconnu")
+                .append(" · silence callback : ")
+                .append(fix.callbackAgeMs >= 0L ? fix.callbackAgeMs + " ms" : "inconnu")
+                .append('\n');
+        out.append("Transitions : ").append(fix.transitionCount)
+                .append(" · dernière cause : ").append(fix.lastTransitionCause)
+                .append(" · depuis : ");
+        long transitionAge = TrackingState.GnssCallbackDiagnosticsSnapshot.ageMs(
+                nowElapsedMs, fix.lastTransitionElapsedMs);
+        out.append(transitionAge >= 0L ? transitionAge + " ms" : "inconnu").append('\n');
+
+        GnssEventPipeline.Snapshot pipeline = state.snapshotGnssPipeline();
+        out.append("\nFIFO GNSS (maximum ").append(GnssEventPipeline.MAX_PENDING_TASKS)
+                .append(" tâches en attente)\n");
+        out.append("Soumises : ").append(pipeline.submitted)
+                .append(" · terminées : ").append(pipeline.completed)
+                .append(" · en attente : ").append(pipeline.pending)
+                .append(" · pic : ").append(pipeline.peakPending).append('\n');
+        out.append("Rejetées : ").append(pipeline.rejected)
+                .append(" · entrées invalides/volumineuses : ").append(pipeline.inputRejected)
+                .append(" · saturation FIFO : ").append(pipeline.overflow)
+                .append(" · erreurs de traitement : ").append(pipeline.failed).append('\n');
+        out.append("Saturations FIFO par canal — position/satellites/NMEA/interne : ")
+                .append(pipeline.positionOverflow).append(" / ")
+                .append(pipeline.satelliteOverflow).append(" / ")
+                .append(pipeline.nmeaOverflow).append(" / ")
+                .append(pipeline.internalOverflow).append('\n');
+        out.append("Entrées invalides par canal — position/satellites/NMEA/interne : ")
+                .append(pipeline.positionInputRejected).append(" / ")
+                .append(pipeline.satelliteInputRejected).append(" / ")
+                .append(pipeline.nmeaInputRejected).append(" / ")
+                .append(pipeline.internalInputRejected).append('\n');
+        out.append("Attente FIFO dernier / maximum : ")
+                .append(pipeline.lastQueueDelayNanos >= 0L
+                        ? String.format(Locale.ROOT, "%.2f", pipeline.lastQueueDelayNanos / 1_000_000.0) + " / " : "— / ")
+                .append(String.format(Locale.ROOT, "%.2f ms", pipeline.maxQueueDelayNanos / 1_000_000.0))
+                .append(" (temps avant début du traitement)\n");
+
         TrackingState.GnssSubscriptionSnapshot subscriptions =
                 state.snapshotGnssSubscriptions();
         TrackingState.GnssCallbackDiagnosticsSnapshot callbacks =

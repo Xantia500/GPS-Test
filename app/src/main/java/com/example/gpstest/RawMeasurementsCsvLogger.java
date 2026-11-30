@@ -53,16 +53,18 @@ public final class RawMeasurementsCsvLogger {
         public final boolean opening;
         public final boolean ready;
         public final boolean closing;
-        public final int eventsReceived;
-        public final int rowsQueued;
+        public final long eventsReceived;
+        public final long rowsQueued;
         public final int rowsPending;
-        public final int rowsWritten;
-        public final int rowsDropped;
+        public final long rowsWritten;
+        public final long rowsDropped;
+        public final long oversizedRowsDropped;
         public final String durabilityWarning;
 
         private Snapshot(long generation, boolean opening, boolean ready, boolean closing,
-                int eventsReceived, int rowsQueued, int rowsPending,
-                int rowsWritten, int rowsDropped, String durabilityWarning) {
+                long eventsReceived, long rowsQueued, int rowsPending,
+                long rowsWritten, long rowsDropped, long oversizedRowsDropped,
+                String durabilityWarning) {
             this.generation = generation;
             this.opening = opening;
             this.ready = ready;
@@ -72,11 +74,14 @@ public final class RawMeasurementsCsvLogger {
             this.rowsPending = rowsPending;
             this.rowsWritten = rowsWritten;
             this.rowsDropped = rowsDropped;
+            this.oversizedRowsDropped = oversizedRowsDropped;
             this.durabilityWarning = durabilityWarning;
         }
     }
 
     private static final int MAX_PENDING_ROWS = 4096;
+    /** Une ligne anormale ne doit pas faire gonfler le heap ni bloquer le worker disque. */
+    public static final int MAX_ROW_CHARACTERS = 65_536;
     private static final int BUFFER_SIZE = 32 * 1024;
     private static final long FLUSH_INTERVAL_MS = 2_000L;
     private static final long SYNC_INTERVAL_MS = 30_000L;
@@ -98,11 +103,12 @@ public final class RawMeasurementsCsvLogger {
     private long generation;
     private long lastFlushElapsedMs;
     private long lastSyncElapsedMs;
-    private int eventsReceived;
-    private int rowsQueued;
+    private long eventsReceived;
+    private long rowsQueued;
     private int rowsPending;
-    private int rowsWritten;
-    private int rowsDropped;
+    private long rowsWritten;
+    private long rowsDropped;
+    private long oversizedRowsDropped;
     private String durabilityWarning;
     private String terminalError;
 
@@ -130,11 +136,12 @@ public final class RawMeasurementsCsvLogger {
             file = null;
             terminalError = null;
             durabilityWarning = null;
-            eventsReceived = 0;
-            rowsQueued = 0;
+            eventsReceived = 0L;
+            rowsQueued = 0L;
             rowsPending = 0;
-            rowsWritten = 0;
-            rowsDropped = 0;
+            rowsWritten = 0L;
+            rowsDropped = 0L;
+            oversizedRowsDropped = 0L;
 
             if (!worker.post(() -> openFile(token, directory))) {
                 requested = false;
@@ -230,12 +237,21 @@ public final class RawMeasurementsCsvLogger {
     /** Copie les lignes : aucune référence mutable Android ne traverse le worker. */
     public boolean enqueueEvent(List<String> rows) {
         if (rows == null) rows = Collections.emptyList();
-        final List<String> safeRows = new ArrayList<>(rows.size());
-        for (String row : rows) if (row != null) safeRows.add(row);
+        final List<String> safeRows = new ArrayList<>(Math.min(rows.size(), MAX_PENDING_ROWS));
+        int oversizedNow = 0;
+        for (String row : rows) {
+            if (row == null) continue;
+            if (row.length() > MAX_ROW_CHARACTERS) oversizedNow++;
+            else safeRows.add(row);
+        }
 
         synchronized (lock) {
             if (!requested || !ready || closing || worker == null) return false;
             eventsReceived++;
+            if (oversizedNow > 0) {
+                rowsDropped += oversizedNow;
+                oversizedRowsDropped += oversizedNow;
+            }
             int remainingCapacity = Math.max(0, MAX_PENDING_ROWS - rowsPending);
             int acceptedCount = Math.min(remainingCapacity, safeRows.size());
             int droppedNow = safeRows.size() - acceptedCount;
@@ -484,7 +500,7 @@ public final class RawMeasurementsCsvLogger {
 
     private Snapshot snapshotLocked() {
         return new Snapshot(generation, opening, ready, closing, eventsReceived, rowsQueued,
-                rowsPending, rowsWritten, rowsDropped, durabilityWarning);
+                rowsPending, rowsWritten, rowsDropped, oversizedRowsDropped, durabilityWarning);
     }
 
     private void notifyUpdated() {

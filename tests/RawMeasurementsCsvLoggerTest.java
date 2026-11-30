@@ -146,20 +146,30 @@ public final class RawMeasurementsCsvLoggerTest {
         check(logger.snapshot().generation > previousGeneration,
                 "génération globale distincte entre deux instances de logger du même processus");
         List<String> oversizedEvent = new ArrayList<>();
+        oversizedEvent.add(repeat('X', RawMeasurementsCsvLogger.MAX_ROW_CHARACTERS + 1));
         for (int i = 0; i < 4100; i++) oversizedEvent.add("measurement-" + i);
         check(logger.enqueueEvent(oversizedEvent), "gros événement accepté avec limitation interne");
         check(logger.snapshot().rowsQueued == 4096, "file bornée à 4096 lignes en attente");
-        check(logger.snapshot().rowsDropped == 4, "les 4 lignes excédentaires sont comptées perdues");
+        check(logger.snapshot().rowsDropped == 5, "4 lignes de capacité et 1 ligne excessive sont comptées perdues");
+        check(logger.snapshot().oversizedRowsDropped == 1,
+                "la ligne supérieure à 64 Kio est rejetée et diagnostiquée séparément");
 
         logger.stop();
         check(closed.await(10, TimeUnit.SECONDS), "fermeture après vidage de la file");
         RawMeasurementsCsvLogger.Snapshot stats = finalSnapshot.get();
         check(stats != null && stats.rowsWritten == 4096, "les 4096 lignes acceptées sont sérialisées");
-        check(stats != null && stats.rowsPending == 0 && stats.rowsDropped == 4,
-                "aucun point en attente après finalisation, pertes explicites");
+        check(stats != null && stats.rowsPending == 0 && stats.rowsDropped == 5
+                        && stats.oversizedRowsDropped == 1,
+                "aucun point en attente après finalisation, pertes explicites et classées");
         List<String> all = Files.readAllLines(csv.get().toPath(), StandardCharsets.UTF_8);
         check(all.size() == 4097, "le fichier contient l'en-tête et exactement 4096 lignes");
         logger.shutdown();
+    }
+
+    private static String repeat(char value, int count) {
+        StringBuilder out = new StringBuilder(count);
+        for (int i = 0; i < count; i++) out.append(value);
+        return out.toString();
     }
 
     private static void check(boolean condition, String label) {

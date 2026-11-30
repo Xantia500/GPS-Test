@@ -60,7 +60,7 @@ def main() -> int:
 
     require("final TrackingState.ReceiverDopSnapshot receiverDop = state.snapshotReceiverDop();" in activity,
             "MainActivity capture un snapshot GSA par rendu")
-    require("renderHud(position, receiverDop, satellites, renderElapsedMs);" in activity,
+    require("renderHud(position, receiverDop, satellites, signalOk, renderElapsedMs);" in activity,
             "bandeau et écran utilisent le même snapshot GSA du rendu")
     for method in ("freshFixType", "freshHdop", "freshVdop", "freshPdop"):
         require(f"receiverDop.{method}(" in activity,

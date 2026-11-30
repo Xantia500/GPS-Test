@@ -91,6 +91,9 @@ jobs:
       - name: Verify GNSS lifecycle and callback diagnostics contract
         run: python3 tools/verify_gnss_lifecycle_diagnostics.py
 
+      - name: Verify integrated GNSS R4.7-R4.10 robustness contract
+        run: python3 tools/verify_gnss_r47_r410.py
+
       - name: JVM regression tests
         run: bash tools/run_jvm_tests.sh
 

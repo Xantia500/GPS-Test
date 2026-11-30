@@ -474,6 +474,10 @@ public final class TrackingState {
             GnssSubscriptionSnapshot.empty();
     private volatile GnssCallbackDiagnosticsSnapshot gnssCallbackDiagnosticsSnapshot =
             GnssCallbackDiagnosticsSnapshot.empty();
+    private volatile FixQuality.TrackerSnapshot fixQualitySnapshot =
+            new FixQuality.Tracker().snapshot(0L);
+    private volatile GnssEventPipeline.Snapshot gnssPipelineSnapshot =
+            GnssEventPipeline.Snapshot.empty();
     private long locationCallbackCount, satelliteCallbackCount, nmeaCallbackCount;
     private long measurementCallbackCount;
     private long previousLocationCallbackElapsedMs, previousSatelliteCallbackElapsedMs;
@@ -509,14 +513,20 @@ public final class TrackingState {
     private volatile String rawCsvError = null;
     private volatile String rawCsvDurabilityWarning = null;
     private volatile String rawMeasurementsLastCallbackStatus = "";
-    private volatile int rawCsvEventsReceived = 0;
-    private volatile int rawCsvRowsQueued = 0;
+    private volatile long rawCsvEventsReceived = 0L;
+    private volatile long rawCsvRowsQueued = 0L;
     private volatile int rawCsvRowsPending = 0;
-    private volatile int rawCsvRowsWritten = 0;
-    private volatile int rawCsvRowsDropped = 0;
+    private volatile long rawCsvRowsWritten = 0L;
+    private volatile long rawCsvRowsDropped = 0L;
+    private volatile long rawCsvOversizedRowsDropped = 0L;
     private volatile String rawMeasurementsPreview = "";
     private final List<String> expertNmeaLines = new ArrayList<>();
+    private int expertNmeaCharacters = 0;
+    private long expertNmeaLinesTruncated = 0L;
+    private long expertNmeaLinesEvicted = 0L;
     private static final int MAX_EXPERT_NMEA_LINES = 200;
+    private static final int MAX_EXPERT_NMEA_LINE_CHARS = 1024;
+    private static final int MAX_EXPERT_NMEA_TOTAL_CHARS = 32 * 1024;
 
     // ------------------------------------------------------------------
     // Qualité du signal (v5.6)
@@ -646,6 +656,17 @@ public final class TrackingState {
         resetGgaSnapshot();
         resetGnssCallbackDiagnostics();
         gnssSubscriptionSnapshot = GnssSubscriptionSnapshot.empty();
+        fixQualitySnapshot = new FixQuality.Tracker().snapshot(0L);
+        gnssPipelineSnapshot = GnssEventPipeline.Snapshot.empty();
+        synchronized (this) {
+            expertNmeaLines.clear();
+            expertNmeaCharacters = 0;
+            expertNmeaLinesTruncated = 0L;
+            expertNmeaLinesEvicted = 0L;
+        }
+        rawCsvEventsReceived = rawCsvRowsQueued = rawCsvRowsWritten = rawCsvRowsDropped = 0L;
+        rawCsvRowsPending = 0;
+        rawCsvOversizedRowsDropped = 0L;
         nmeaGnsSummary = null;
         nmeaGnsSummaryElapsedMs = 0L;
         nmeaGstSummary = null;
@@ -1011,6 +1032,24 @@ public final class TrackingState {
         return gnssCallbackDiagnosticsSnapshot;
     }
 
+    /** Publie en une seule référence l'état de transition du moteur de fix. */
+    public void setFixQualitySnapshot(FixQuality.TrackerSnapshot snapshot) {
+        if (snapshot != null) fixQualitySnapshot = snapshot;
+    }
+
+    public FixQuality.TrackerSnapshot snapshotFixQuality() {
+        return fixQualitySnapshot;
+    }
+
+    /** Dernière télémétrie de la FIFO GNSS, y compris les refus de surcharge. */
+    public void setGnssPipelineSnapshot(GnssEventPipeline.Snapshot snapshot) {
+        if (snapshot != null) gnssPipelineSnapshot = snapshot;
+    }
+
+    public GnssEventPipeline.Snapshot snapshotGnssPipeline() {
+        return gnssPipelineSnapshot;
+    }
+
     public synchronized void recordLocationCallback(long elapsedMs) {
         recordLocationCallback(elapsedMs, -1L);
     }
@@ -1208,18 +1247,25 @@ public final class TrackingState {
     public void setRawMeasurementsStatusLastCallback(String v) {
         rawMeasurementsLastCallbackStatus = v == null ? "" : v;
     }
-    public int getRawCsvEventsReceived() { return rawCsvEventsReceived; }
-    public int getRawCsvRowsQueued() { return rawCsvRowsQueued; }
+    public long getRawCsvEventsReceived() { return rawCsvEventsReceived; }
+    public long getRawCsvRowsQueued() { return rawCsvRowsQueued; }
     public int getRawCsvRowsPending() { return rawCsvRowsPending; }
-    public int getRawCsvRowsWritten() { return rawCsvRowsWritten; }
-    public int getRawCsvRowsDropped() { return rawCsvRowsDropped; }
+    public long getRawCsvRowsWritten() { return rawCsvRowsWritten; }
+    public long getRawCsvRowsDropped() { return rawCsvRowsDropped; }
+    public long getRawCsvOversizedRowsDropped() { return rawCsvOversizedRowsDropped; }
+    public synchronized void setRawCsvCounters(long events, long queued, int pending,
+            long written, long dropped, long oversizedDropped) {
+        rawCsvEventsReceived = Math.max(0L, events);
+        rawCsvRowsQueued = Math.max(0L, queued);
+        rawCsvRowsPending = Math.max(0, pending);
+        rawCsvRowsWritten = Math.max(0L, written);
+        rawCsvRowsDropped = Math.max(0L, dropped);
+        rawCsvOversizedRowsDropped = Math.max(0L, oversizedDropped);
+    }
+    /** Compatibilité pour les anciens appelants/test fixtures. */
     public synchronized void setRawCsvCounters(int events, int queued, int pending,
             int written, int dropped) {
-        rawCsvEventsReceived = Math.max(0, events);
-        rawCsvRowsQueued = Math.max(0, queued);
-        rawCsvRowsPending = Math.max(0, pending);
-        rawCsvRowsWritten = Math.max(0, written);
-        rawCsvRowsDropped = Math.max(0, dropped);
+        setRawCsvCounters((long) events, queued, pending, written, dropped, 0L);
     }
     public String getRawMeasurementsPreview() { return rawMeasurementsPreview; }
     public void setRawMeasurementsPreview(String v) {
@@ -1229,17 +1275,34 @@ public final class TrackingState {
         if (line == null) return;
         String normalized = line.trim();
         if (normalized.isEmpty()) return;
+        if (normalized.length() > MAX_EXPERT_NMEA_LINE_CHARS) {
+            final String suffix = "… [trame tronquée pour l'affichage]";
+            final int prefixLength = Math.max(0, MAX_EXPERT_NMEA_LINE_CHARS - suffix.length());
+            normalized = normalized.substring(0, prefixLength) + suffix;
+            expertNmeaLinesTruncated++;
+        }
         expertNmeaLines.add(normalized);
-        while (expertNmeaLines.size() > MAX_EXPERT_NMEA_LINES) {
-            expertNmeaLines.remove(0);
+        expertNmeaCharacters += normalized.length() + 1;
+        while (expertNmeaLines.size() > MAX_EXPERT_NMEA_LINES
+                || expertNmeaCharacters > MAX_EXPERT_NMEA_TOTAL_CHARS) {
+            String removed = expertNmeaLines.remove(0);
+            expertNmeaCharacters = Math.max(0, expertNmeaCharacters - removed.length() - 1);
+            expertNmeaLinesEvicted++;
         }
     }
     public synchronized String getExpertNmeaText() {
-        StringBuilder out = new StringBuilder(expertNmeaLines.size() * 48);
+        StringBuilder out = new StringBuilder(expertNmeaCharacters);
         for (String line : expertNmeaLines) out.append(line).append('\n');
         return out.toString();
     }
-    public synchronized void clearExpertNmeaLines() { expertNmeaLines.clear(); }
+    public synchronized long getExpertNmeaLinesTruncated() { return expertNmeaLinesTruncated; }
+    public synchronized long getExpertNmeaLinesEvicted() { return expertNmeaLinesEvicted; }
+    public synchronized void clearExpertNmeaLines() {
+        expertNmeaLines.clear();
+        expertNmeaCharacters = 0;
+        expertNmeaLinesTruncated = 0L;
+        expertNmeaLinesEvicted = 0L;
+    }
 
     /**
      * Remet les deux maxima à zéro.

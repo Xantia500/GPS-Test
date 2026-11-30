@@ -60,9 +60,13 @@ def main() -> int:
             and "statusCallbackGeneration.invalidate();" in unsubscribe_locked
             and "nmeaCallbackGeneration.invalidate();" in unsubscribe_locked,
             "les anciens callbacks sont désactivés et leurs générations invalidées")
-    require("generation == gnssSubscriptionGeneration.get()" in service
-            and "running && !serviceDestroying && !state.isSuspended()" in service,
-            "l'activation différée est protégée contre un cycle de vie devenu obsolète")
+    subscribe_locked = body(service, "private void subscribeSensorsLocked()", "private void unsubscribeSensors()")
+    require("gnssCallbacksEnabled = true;" in subscribe_locked
+            and "activePipeline.isRunning()" in subscribe_locked
+            and "synchronized (gnssProcessingLock)" in subscribe,
+            "les callbacks sont activés sous le verrou après inscription, uniquement si le pipeline est actif")
+    require("activePipeline.post(() ->" not in subscribe_locked,
+            "aucune activation différée ne laisse perdre les premiers callbacks déjà en file")
     require("public static final class GnssSubscriptionSnapshot" in state
             and "private volatile GnssSubscriptionSnapshot gnssSubscriptionSnapshot" in state
             and "state.setGnssSubscriptionSnapshot(" in service,
@@ -73,18 +77,18 @@ def main() -> int:
     require("requestedLocationIntervalMs" in state and "nextRawMeasurementsRetryElapsedMs" in state
             and "locationSubscriptionSinceElapsedMs" in state,
             "l'instantané d'abonnement expose cadence demandée et échéances indépendantes")
-    for method, call in (
-        ("recordLocationCallback", "state.recordLocationCallback(nowElapsed, fixAgeAtDeliveryMs);"),
-        ("recordSatelliteCallback", "state.recordSatelliteCallback(statusElapsedMs);"),
-        ("recordNmeaCallback", "state.recordNmeaCallback(nmeaElapsedMs);"),
-        ("recordMeasurementCallback", "state.recordMeasurementCallback(callbackElapsedMs);"),
+    for method, calls in (
+        ("recordLocationCallback", ("state.recordLocationCallback(callbackReceivedElapsedMs, fixAgeAtReceiptMs);",)),
+        ("recordSatelliteCallback", ("state.recordSatelliteCallback(frame.elapsedMs);",)),
+        ("recordNmeaCallback", ("state.recordNmeaCallback(nmeaElapsedMs);",)),
+        ("recordMeasurementCallback", ("state.recordMeasurementCallback(callbackElapsedMs);",)),
     ):
-        require(method in state and call in service,
+        require(method in state and all(call in service for call in calls),
                 "observation monotone du canal " + method)
     require("android.os.SystemClock.elapsedRealtime()" in service
             and "private static long interval(" in state
             and "private static long monotonicMaximum(" in state
-            and "fixAgeAtDeliveryMs" in service,
+            and "fixAgeAtReceiptMs" in service,
             "intervalles et âge du fix calculés dans le même domaine monotone")
     for method in ("recordLocationProcessingDuration", "recordSatelliteProcessingDuration",
                    "recordNmeaProcessingDuration", "recordMeasurementProcessingDuration"):

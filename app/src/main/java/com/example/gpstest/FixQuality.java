@@ -219,6 +219,7 @@ public final class FixQuality {
         USELESS_ACCURACY("précision sans valeur — GPS en difficulté"),
         STALE("point périmé"),
         FUTURE("horodatage dans le futur"),
+        OUT_OF_ORDER("position reçue dans un ordre temporel ancien"),
         INCOHERENT_MOVE("déplacement incohérent (défaut du récepteur)"),
         TOO_FEW_SATELLITES("trop peu de satellites utilisés"),
         TWO_D_FIX("fix 2D — altitude non résolue");
@@ -447,13 +448,21 @@ public final class FixQuality {
                     Double.NaN, Double.NaN);
         }
 
+        // Un timestamp strictement antérieur au dernier point accepté est
+        // un événement livré hors ordre (batch OEM, callback retardé). Il ne
+        // doit jamais faire reculer la référence cinématique du tracker.
+        // L'égalité reste tolérée : Android peut fournir plusieurs fixes dans
+        // la même milliseconde après conversion des nanosecondes.
+        if (fixElapsedMs > 0L && prevElapsedMs > 0L && fixElapsedMs < prevElapsedMs) {
+            return new Decision(false, false, RejectReason.OUT_OF_ORDER,
+                    Double.NaN, Double.NaN);
+        }
+
         double d = FixGeometry.distanceMeters(prevLat, prevLon, lat, lon);
         long dt = fixElapsedMs - prevElapsedMs;
 
-        // Le temps monotone ne peut pas reculer : s'il le fait, c'est un
-        // changement d'horloge du téléphone (mise en veille profonde, mise à
-        // jour). On ne rejette PAS le point : on ne peut pas calculer de
-        // vitesse, c'est tout.
+        // Deux fixes dans la même milliseconde ne permettent pas de calculer
+        // une vitesse fiable. On accepte sans fabriquer de vitesse.
         if (dt <= 0) {
             return new Decision(true, recordable, RejectReason.OK,
                     Double.NaN, d);
@@ -475,6 +484,58 @@ public final class FixQuality {
     // 3. Machine à états
     // ------------------------------------------------------------------
 
+    /** Cause observable du dernier changement d'état, sans l'assimiler à une mesure RF. */
+    public enum TransitionCause {
+        NONE,
+        FIRST_GOOD_FIX,
+        REACQUISITION_COMPLETE,
+        FIX_REJECTED,
+        ACCURACY_DEGRADED,
+        CALLBACK_TIMEOUT,
+        PROVIDER_DISABLED,
+        TRACKING_SUSPENDED,
+        TRACKING_RESUMED,
+        EXPLICIT_RESET
+    }
+
+    public static final class TrackerSnapshot {
+        public final SignalState signalState;
+        public final int consecutiveGoodFixes;
+        public final int lostEpisodes;
+        public final RejectReason lastReject;
+        public final long callbackAgeMs;
+        public final long ageSinceLastGoodMs;
+        public final long lostForMs;
+        public final long transitionCount;
+        public final long lastTransitionElapsedMs;
+        public final TransitionCause lastTransitionCause;
+
+        private TrackerSnapshot(SignalState signalState, int consecutiveGoodFixes,
+                int lostEpisodes, RejectReason lastReject, long callbackAgeMs,
+                long ageSinceLastGoodMs, long lostForMs, long transitionCount,
+                long lastTransitionElapsedMs, TransitionCause lastTransitionCause) {
+            this.signalState = signalState;
+            this.consecutiveGoodFixes = Math.max(0, consecutiveGoodFixes);
+            this.lostEpisodes = Math.max(0, lostEpisodes);
+            this.lastReject = lastReject == null ? RejectReason.OK : lastReject;
+            this.callbackAgeMs = callbackAgeMs;
+            this.ageSinceLastGoodMs = ageSinceLastGoodMs;
+            this.lostForMs = lostForMs;
+            this.transitionCount = Math.max(0L, transitionCount);
+            this.lastTransitionElapsedMs = Math.max(0L, lastTransitionElapsedMs);
+            this.lastTransitionCause = lastTransitionCause == null
+                    ? TransitionCause.NONE : lastTransitionCause;
+        }
+
+        public boolean isOk() { return signalState == SignalState.OK; }
+        public boolean isReacquiring() { return signalState == SignalState.REACQUIRING; }
+
+        private static TrackerSnapshot empty() {
+            return new TrackerSnapshot(SignalState.NO_SIGNAL, 0, 0,
+                    RejectReason.OK, -1L, -1L, -1L, 0L, 0L, TransitionCause.NONE);
+        }
+    }
+
     public static final class Tracker {
 
         private SignalState signalState = SignalState.NO_SIGNAL;
@@ -484,6 +545,9 @@ public final class FixQuality {
         private int nullIslandRun = 0;
         private int lostEpisodeCount = 0;
         private int clampedCount = 0;
+        private long transitionCount = 0L;
+        private long lastTransitionElapsedMs = 0L;
+        private TransitionCause lastTransitionCause = TransitionCause.NONE;
 
         private double lastLat = Double.NaN;
         private double lastLon = Double.NaN;
@@ -522,6 +586,27 @@ public final class FixQuality {
         public double lastLon() { return lastLon; }
         public long lastWrittenWallMs() { return lastWrittenWallMs; }
         public RejectReason lastReject() { return lastReject; }
+        public long transitionCount() { return transitionCount; }
+        public long lastTransitionElapsedMs() { return lastTransitionElapsedMs; }
+        public TransitionCause lastTransitionCause() { return lastTransitionCause; }
+
+        /** Instantané cohérent de la machine, destiné à une publication UI atomique. */
+        public TrackerSnapshot snapshot(long nowElapsedMs) {
+            long callbackAge = lastCallbackElapsedMs > 0L && nowElapsedMs >= lastCallbackElapsedMs
+                    ? nowElapsedMs - lastCallbackElapsedMs : -1L;
+            return new TrackerSnapshot(signalState, consecutiveGood, lostEpisodeCount,
+                    lastReject, callbackAge, ageSinceLastGoodMs(nowElapsedMs),
+                    lostForMs(nowElapsedMs), transitionCount, lastTransitionElapsedMs,
+                    lastTransitionCause);
+        }
+
+        private void transitionTo(SignalState next, long nowElapsedMs, TransitionCause cause) {
+            if (next == signalState) return;
+            signalState = next;
+            transitionCount++;
+            lastTransitionElapsedMs = Math.max(0L, nowElapsedMs);
+            lastTransitionCause = cause == null ? TransitionCause.NONE : cause;
+        }
 
         /** Durée depuis le dernier bon fix (ms), ou -1 si aucun. */
         public long ageSinceLastGoodMs(long nowElapsedMs) {
@@ -545,14 +630,29 @@ public final class FixQuality {
          * @return true si l'état a CHANGÉ.
          */
         public boolean tick(long nowElapsedMs, boolean gpsProviderEnabled) {
+            return tick(nowElapsedMs, gpsProviderEnabled, 0L);
+        }
+
+        /**
+         * Variante pour les pipelines asynchrones : un callback déjà accepté
+         * par la FIFO compte comme reçu même si son traitement est encore en attente.
+         */
+        public boolean tick(long nowElapsedMs, boolean gpsProviderEnabled,
+                            long latestAcceptedCallbackElapsedMs) {
+            if (latestAcceptedCallbackElapsedMs > 0L
+                    && latestAcceptedCallbackElapsedMs <= nowElapsedMs
+                    && latestAcceptedCallbackElapsedMs > lastCallbackElapsedMs) {
+                lastCallbackElapsedMs = latestAcceptedCallbackElapsedMs;
+            }
             if (lastCallbackElapsedMs <= 0) return false;   // jamais eu de signal
             if (signalState == SignalState.NO_SIGNAL) return false;
 
             long silence = nowElapsedMs - lastCallbackElapsedMs;
             long timeout = gpsProviderEnabled ? LOSS_TIMEOUT_MS : GPS_OFF_TIMEOUT_MS;
             if (silence > timeout) {
-                signalState = SignalState.NO_SIGNAL;
+                lostEpisodeCount++;
                 consecutiveGood = 0;
+                transitionTo(SignalState.NO_SIGNAL, nowElapsedMs, TransitionCause.CALLBACK_TIMEOUT);
                 return true;
             }
             return false;
@@ -585,7 +685,23 @@ public final class FixQuality {
                               long fixElapsedMs, long nowElapsedMs,
                               int satellitesUsed, int activeConstellations,
                               boolean hasAltitude) {
-            lastCallbackElapsedMs = nowElapsedMs;
+            return onFix(lat, lon, accuracyM, fixElapsedMs, nowElapsedMs,
+                    satellitesUsed, activeConstellations, hasAltitude, nowElapsedMs);
+        }
+
+        /**
+         * Variante utilisée par le pipeline asynchrone : la fraîcheur du fix
+         * est évaluée à l'instant de traitement, mais le watchdog conserve
+         * l'instant réel de livraison du callback Android.
+         */
+        public Decision onFix(double lat, double lon, float accuracyM,
+                              long fixElapsedMs, long nowElapsedMs,
+                              int satellitesUsed, int activeConstellations,
+                              boolean hasAltitude, long callbackReceivedElapsedMs) {
+            long safeCallbackElapsedMs = callbackReceivedElapsedMs > 0L
+                    && callbackReceivedElapsedMs <= nowElapsedMs
+                    ? callbackReceivedElapsedMs : nowElapsedMs;
+            lastCallbackElapsedMs = Math.max(lastCallbackElapsedMs, safeCallbackElapsedMs);
             lastSatellitesUsed = satellitesUsed;
             lastActiveConstellations = activeConstellations;
 
@@ -601,7 +717,10 @@ public final class FixQuality {
             if (!d.accept) {
                 consecutiveGood = 0;
                 lastReject = d.reason;
-                if (signalState == SignalState.OK) signalState = SignalState.REACQUIRING;
+                if (signalState == SignalState.OK) {
+                    transitionTo(SignalState.REACQUIRING, nowElapsedMs,
+                            TransitionCause.FIX_REJECTED);
+                }
                 return d;
             }
 
@@ -618,7 +737,10 @@ public final class FixQuality {
             AccuracyBand b = band(accuracyM);
             if (b == AccuracyBand.DEGRADED) {
                 consecutiveGood = 0;
-                if (signalState == SignalState.OK) signalState = SignalState.REACQUIRING;
+                if (signalState == SignalState.OK) {
+                    transitionTo(SignalState.REACQUIRING, nowElapsedMs,
+                            TransitionCause.ACCURACY_DEGRADED);
+                }
                 return d;
             }
 
@@ -626,14 +748,23 @@ public final class FixQuality {
 
             // Reprise : on exige une SÉQUENCE, pas un point isolé.
             if (signalState != SignalState.OK) {
-                signalState = (consecutiveGood >= REACQUIRE_GOOD_FIXES)
-                        ? SignalState.OK : SignalState.REACQUIRING;
+                if (consecutiveGood >= REACQUIRE_GOOD_FIXES) {
+                    transitionTo(SignalState.OK, nowElapsedMs,
+                            TransitionCause.REACQUISITION_COMPLETE);
+                } else if (signalState != SignalState.REACQUIRING) {
+                    transitionTo(SignalState.REACQUIRING, nowElapsedMs,
+                            TransitionCause.FIRST_GOOD_FIX);
+                }
             }
 
             if (signalState == SignalState.OK) {
-                lastLat = lat;
-                lastLon = lon;
-                lastElapsedMs = fixElapsedMs;
+                // Un timestamp égal est toléré pour ne pas fabriquer un rejet
+                // à cause de la résolution ms, mais ne remplace pas l'ancre.
+                if (lastElapsedMs <= 0L || fixElapsedMs > lastElapsedMs) {
+                    lastLat = lat;
+                    lastLon = lon;
+                    lastElapsedMs = fixElapsedMs;
+                }
                 lastGoodElapsedMs = nowElapsedMs;
             }
             return d;
@@ -774,6 +905,9 @@ public final class FixQuality {
             nullIslandRun = 0;
             lostEpisodeCount = 0;
             clampedCount = 0;
+            transitionCount = 0L;
+            lastTransitionElapsedMs = 0L;
+            lastTransitionCause = TransitionCause.EXPLICIT_RESET;
             lastLat = Double.NaN;
             lastLon = Double.NaN;
             lastElapsedMs = 0L;
@@ -788,9 +922,13 @@ public final class FixQuality {
         }
 
         public void forceLoss() {
+            forceLoss(0L, TransitionCause.EXPLICIT_RESET);
+        }
+
+        public void forceLoss(long nowElapsedMs, TransitionCause cause) {
             if (signalState != SignalState.NO_SIGNAL) lostEpisodeCount++;
-            signalState = SignalState.NO_SIGNAL;
             consecutiveGood = 0;
+            transitionTo(SignalState.NO_SIGNAL, nowElapsedMs, cause);
         }
     }
 

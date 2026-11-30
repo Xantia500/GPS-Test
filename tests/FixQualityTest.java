@@ -219,6 +219,11 @@ public class FixQualityTest {
                 48.8566, 2.3522, E0);
         ok(dDt0.accept, "dt = 0 : point accepté");
         ok(Double.isNaN(dDt0.impliedSpeedMps), "dt = 0 : vitesse indéterminée (NaN)");
+        FixQuality.Decision older = FixQuality.acceptAsNextPoint(
+                48.8568, 2.3524, 5f, E0 - 1L, E0,
+                48.8566, 2.3522, E0);
+        ok(!older.accept && older.reason == FixQuality.RejectReason.OUT_OF_ORDER,
+                "timestamp monotone antérieur au précédent : rejet explicite, jamais de retour arrière");
 
         // ============================================================
         section("10. NOUVEAU : heure GPX forcée croissante");
@@ -253,6 +258,13 @@ public class FixQualityTest {
         ok(tr.tick(lost, true), "silence de 5 s -> l'état CHANGE");
         ok(tr.isLost(), "-> NO_SIGNAL");
         ok(tr.lostForMs(lost) > 0, "durée de perte mesurée");
+        ok(tr.lostEpisodes() == 1, "un timeout de watchdog compte exactement un épisode de perte");
+        FixQuality.TrackerSnapshot lostSnapshot = tr.snapshot(lost);
+        ok(lostSnapshot.signalState == FixQuality.SignalState.NO_SIGNAL
+                        && lostSnapshot.lastTransitionCause == FixQuality.TransitionCause.CALLBACK_TIMEOUT,
+                "snapshot expose la transition watchdog de manière atomique");
+        ok(lostSnapshot.transitionCount >= 2L,
+                "snapshot conserve les transitions d'acquisition puis de perte");
 
         // GPS désactivé : détection accélérée
         FixQuality.Tracker trOff = new FixQuality.Tracker();
@@ -261,6 +273,21 @@ public class FixQualityTest {
                 "GPS coupé : pas encore de perte à 1,4 s");
         ok(trOff.tick(E0 + FixQuality.GPS_OFF_TIMEOUT_MS + 100, false),
                 "GPS coupé : perte détectée à 1,6 s (au lieu de 5 s)");
+
+        FixQuality.Tracker receiptClock = new FixQuality.Tracker();
+        receiptClock.onFix(48.1, 2.1, 5f, E0, E0 + 100L, 0, 0, true, E0 + 50L);
+        FixQuality.TrackerSnapshot receiptSnapshot = receiptClock.snapshot(E0 + 175L);
+        ok(receiptSnapshot.callbackAgeMs == 125L,
+                "le watchdog mesure l'âge depuis la réception Android, pas depuis le début du traitement FIFO");
+
+        FixQuality.Tracker queuedCallback = new FixQuality.Tracker();
+        queuedCallback.onFix(48.2, 2.2, 5f, E0, E0);
+        ok(!queuedCallback.tick(E0 + 7_000L, true, E0 + 2_500L),
+                "un callback déjà accepté en FIFO empêche un faux timeout pendant son traitement différé");
+        ok(queuedCallback.snapshot(E0 + 7_000L).callbackAgeMs == 4_500L,
+                "le snapshot watchdog reflète le dernier callback accepté même avant son traitement");
+        ok(queuedCallback.tick(E0 + 8_000L, true, E0 + 2_500L),
+                "une fois le vrai délai de silence dépassé, le watchdog signale la perte");
         // Contrôle : avec le GPS actif, il n'y a pas encore de perte à 1,6 s.
         FixQuality.Tracker trOn = new FixQuality.Tracker();
         trOn.onFix(48.0, 2.0, 5f, E0, E0);
@@ -279,6 +306,16 @@ public class FixQualityTest {
         for (int i = 0; i < 3; i++)
             trRej.onFix(48.0 + i * 1e-4, 2.0, 5f, E0 + i * 1000, E0 + i * 1000);
         ok(trRej.isOk(), "établi à OK");
+        FixQuality.Decision outOfOrder = trRej.onFix(48.0004, 2.0, 5f,
+                E0 + 1500, E0 + 4000);
+        ok(!outOfOrder.accept && outOfOrder.reason == FixQuality.RejectReason.OUT_OF_ORDER,
+                "tracker refuse un callback position ancien même si sa livraison est récente");
+        ok(trRej.state() == FixQuality.SignalState.REACQUIRING,
+                "un événement hors ordre invalide la continuité du fix OK");
+        trRej.reset();
+        trRej.onFix(48.0, 2.0, 5f, E0, E0);
+        trRej.onFix(48.0001, 2.0, 5f, E0 + 1000, E0 + 1000);
+        trRej.onFix(48.0002, 2.0, 5f, E0 + 2000, E0 + 2000);
         trRej.onFix(48.0, 2.0, 120f, E0 + 4000, E0 + 4000);
         ok(trRej.state() == FixQuality.SignalState.REACQUIRING,
                 "fix à 120 m de précision -> REACQUIRING (pas NO_SIGNAL : il parle encore)");

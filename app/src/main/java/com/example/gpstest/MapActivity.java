@@ -405,7 +405,7 @@ public class MapActivity extends Activity {
         if (!Double.isFinite(lat) || !Double.isFinite(lon)
                 || Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
 
-        boolean fresh = st.isSignalOk();
+        boolean fresh = st.snapshotFixQuality().isOk();
         MapPoint point;
         try { point = new MapPoint(lat, lon); }
         catch (IllegalArgumentException invalid) { return; }

@@ -23,6 +23,13 @@ public final class NmeaRobustnessTest {
                 "contrôle caractères ASCII internes");
         ok("GGA".equals(NmeaParser.sentenceType(validGga)), "type GGA reconnu");
         ok(!NmeaParser.parseRmc(validGga).valid, "une phrase GGA n'est pas parsée comme RMC");
+        String oversizedSentence = "$GPGGA," + repeat('1', NmeaParser.MAX_SENTENCE_LENGTH_CHARS + 32);
+        ok(!NmeaParser.hasAcceptableChecksum(oversizedSentence),
+                "phrase NMEA au-delà de la limite défensive rejetée avant parsing");
+        ok(NmeaParser.sentenceType(oversizedSentence).isEmpty(),
+                "identification NMEA refuse aussi les chaînes anormalement longues");
+        ok(!NmeaParser.parseGga(oversizedSentence).valid,
+                "parseur GGA ne traite pas de trame géante");
 
         section("GGA — FIX ET HDOP");
         NmeaParser.Gga gga = NmeaParser.parseGga(validGga);
@@ -153,6 +160,12 @@ public final class NmeaRobustnessTest {
 
         System.out.printf(Locale.ROOT, "TOTAL : %d réussis, %d échoués%n", pass, fail);
         if (fail > 0) System.exit(1);
+    }
+
+    private static String repeat(char c, int count) {
+        StringBuilder out = new StringBuilder(count);
+        for (int i = 0; i < count; i++) out.append(c);
+        return out.toString();
     }
 
     private static String sentence(String body) {

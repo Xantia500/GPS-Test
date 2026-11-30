@@ -41,8 +41,9 @@ def main() -> int:
             "une seule référence volatile publie le statut satellites")
     require("public synchronized void publishSatelliteStatus(" in state,
             "publication atomique du statut et de ses dérivés")
-    require("state.publishSatelliteStatus(list, seen, used," in service
-            and "BandSupport.bandCounters(list), DopCalculator.compute(list)," in service,
+    require("state.publishSatelliteStatus(frame.satellites, frame.seen, frame.used," in service
+            and "BandSupport.bandCounters(frame.satellites)," in service
+            and "DopCalculator.compute(frame.satellites), frame.elapsedMs" in service,
             "liste, compteurs, bandes observées et DOP sont publiés depuis le même callback")
     require("final TrackingState.SatelliteSnapshot satelliteStatus =" in service
             and "satelliteStatus.isFresh(" in service
@@ -55,7 +56,7 @@ def main() -> int:
         require(forbidden not in service,
                 "aucune publication satellite fractionnée en production : " + forbidden)
     require("final TrackingState.SatelliteSnapshot satellites = state.snapshotSatelliteStatus();" in activity
-            and "renderHud(position, receiverDop, satellites, renderElapsedMs);" in activity
+            and "renderHud(position, receiverDop, satellites, signalOk, renderElapsedMs);" in activity
             and "satellites.satellites" in activity and "satellites.freshCalculatedDop(" in activity,
             "HUD, compteurs, liste et DOP du rendu partagent le même snapshot")
     require("Verify atomic GNSS satellite status snapshot contract" in workflow

@@ -802,7 +802,7 @@ public class MainActivity extends AppCompatActivity {
     private void renderHud(TrackingState.PositionSnapshot position,
                            TrackingState.ReceiverDopSnapshot receiverDop,
                            TrackingState.SatelliteSnapshot satellites,
-                           long renderElapsedMs) {
+                           boolean signalOk, long renderElapsedMs) {
         if (tvHudClock == null) return;
 
         tvHudClock.setText(StatusHud.clockLabel(System.currentTimeMillis()));
@@ -810,7 +810,7 @@ public class MainActivity extends AppCompatActivity {
         // La dimension GSA est prioritaire lorsqu'elle est fraîche. Sinon,
         // on indique seulement la disponibilité de l'altitude sans prétendre
         // que Location.hasAltitude() est une preuve de solution 3D.
-        boolean anyFix = state.isSignalOk();
+        boolean anyFix = signalOk;
         int receiverFixType = receiverDop.freshFixType(renderElapsedMs, 5_000L);
         boolean altitudeAvailable = anyFix && position.hasAltitudeFix;
         tvHudFix.setText(StatusHud.fixLabel(receiverFixType, altitudeAvailable, anyFix));
@@ -824,7 +824,8 @@ public class MainActivity extends AppCompatActivity {
 
     private void renderState() {
         boolean running = state.isUserWantsTracking();
-        boolean signalOk = state.isSignalOk();
+        final FixQuality.TrackerSnapshot fixStatus = state.snapshotFixQuality();
+        boolean signalOk = fixStatus.isOk();
         TrackingState.PositionSnapshot position = state.snapshotPosition();
         final TrackingState.ReceiverDopSnapshot receiverDop = state.snapshotReceiverDop();
         final TrackingState.GgaSnapshot gga = state.snapshotGga();
@@ -839,7 +840,7 @@ public class MainActivity extends AppCompatActivity {
         // pour l'utilisateur. Les confondre serait aussi grave que de ne rien
         // dire : « pas de position » alors qu'il en avait une il y a 10 s,
         // ce n'est pas la même chose que « le GPS est éteint ».
-        String reject = state.getRejectReason();
+        String reject = fixStatus.lastReject.isOk() ? null : fixStatus.lastReject.label;
         if (running && state.isSuspended()) {
             tvStatus.setText(R.string.status_paused);
         } else if (state.getTrackingNotice() != null) {
@@ -848,10 +849,10 @@ public class MainActivity extends AppCompatActivity {
             tvStatus.setText(R.string.status_waiting);
         } else if (signalOk) {
             tvStatus.setText(R.string.status_fix);
-        } else if (state.getLostForMs() >= 0) {
-            // La DURÉE s'écrit ici, à l'écran — jamais dans le message vocal.
+        } else if (fixStatus.lostForMs >= 0) {
+            // La DURÉE provient du même instantané de transition que l'état du fix.
             tvStatus.setText(getString(R.string.status_signal_lost_long,
-                    LossAnnouncer.durationLabel(state.getLostForMs())));
+                    LossAnnouncer.durationLabel(fixStatus.lostForMs)));
         } else if (state.getModeReject() != null) {
             // MODE (v5.11) : le point est refusé par le seuil du mode, pas
             // par le moteur. On le dit avec le CHIFFRE et la LIMITE : « 12 m
@@ -895,7 +896,7 @@ public class MainActivity extends AppCompatActivity {
         // GRISAGE — on grise dès que la réception n'est pas valide, qu'on
         // ait déjà eu un fix ou non. Une position à 200 m de précision
         // affichée en pleine opacité est un mensonge, même si elle est neuve.
-        renderHud(position, receiverDop, satellites, renderElapsedMs);
+        renderHud(position, receiverDop, satellites, signalOk, renderElapsedMs);
 
         float alpha = (running && !signalOk) ? 0.35f : 1.0f;
         if (grpPosition != null) {
