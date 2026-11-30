@@ -1,0 +1,29 @@
+GPS-Test — MAJ25 — correctif Java setText
+Date : 2026-11-30
+Base : R4.11/R4.12 MAJ24 FIX-VERIFY-DOP
+
+ERREUR FOURNIE PAR GITHUB
+- MainActivity.java : ternaire passé à TextView.setText()
+- Branche vraie : R.string.satellite_status_none_value (int)
+- Branche fausse : SatelliteFilter.constellationSummary(snapshot) (String)
+- Échec réel de compileDebugJavaWithJavac.
+
+CORRECTION
+- La branche ressource appelle getString(R.string.satellite_status_none_value).
+- Les deux branches retournent maintenant String/CharSequence.
+- verify_android_project.py contrôle les ternaires setText et inclut six auto-tests.
+
+RÉSULTATS LOCAUX
+- python3 -m py_compile tools/*.py : OK
+- bash tools/run_jvm_tests.sh : 60 suites / 1 936 assertions / 0 échec
+- python3 tools/verify_android_project.py : OK, 18 XML / 100 Java
+- Test négatif avec MainActivity MAJ24 non corrigée : échec attendu, une seule erreur détectée sur le ternaire setText incriminé.
+- Test positif avec MainActivity MAJ25 : succès.
+- python3 tools/verify_offline_map_architecture.py : OK, 119 fichiers
+- 19 scripts tools/verify_*.py exécutés individuellement : tous OK
+- Huit contrats GPX/récupération : tous OK
+- Contrôles position et ReceiverDopSnapshot : OK
+
+LIMITES
+- Aucune tâche Gradle/Android, compilation Java Android, assembleDebug, lintDebug, ADB, émulateur ou test appareil n'a été lancée.
+- MAJ25 doit être validée par le prochain run GitHub de l'utilisateur.

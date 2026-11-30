@@ -968,8 +968,11 @@ public class MainActivity extends AppCompatActivity {
         if (bandSupport == null) tvBandSupport.setText(R.string.band_detecting);
         else tvBandSupport.setText(bandSupport);
         List<SatInfo> snapshot = satellites.satellites;
+        // Les deux branches retournent un CharSequence : ne pas mélanger
+        // un identifiant R.string (int) et le résumé calculé (String) dans
+        // le même ternaire passé à TextView.setText().
         tvConstellationSummary.setText(snapshot.isEmpty()
-                ? R.string.satellite_status_none_value
+                ? getString(R.string.satellite_status_none_value)
                 : SatelliteFilter.constellationSummary(snapshot));
 
         if (tvSatelliteStatusNote != null) {

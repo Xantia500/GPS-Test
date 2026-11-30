@@ -69,6 +69,223 @@ def validate_aapt_string_text(text):
     return errors_found
 
 
+def _java_advance_state(source, index, state):
+    """Advance over one Java character while ignoring comments and literals."""
+    char = source[index]
+    following = source[index + 1] if index + 1 < len(source) else ""
+    if state == "line_comment":
+        return ("code" if char == "\n" else state), index
+    if state == "block_comment":
+        if char == "*" and following == "/":
+            return "code", index + 1
+        return state, index
+    if state == "string":
+        if char == "\\":
+            return state, index + 1
+        if char == '"':
+            return "code", index
+        return state, index
+    if state == "character":
+        if char == "\\":
+            return state, index + 1
+        if char == "'":
+            return "code", index
+        return state, index
+    if char == "/" and following == "/":
+        return "line_comment", index + 1
+    if char == "/" and following == "*":
+        return "block_comment", index + 1
+    if char == '"':
+        return "string", index
+    if char == "'":
+        return "character", index
+    return "code", index
+
+
+def _matching_java_paren(source, opening):
+    """Return the matching ')' while ignoring Java comments and literals."""
+    if opening >= len(source) or source[opening] != "(":
+        return -1
+    depth = 1
+    state = "code"
+    index = opening + 1
+    while index < len(source):
+        char = source[index]
+        following = source[index + 1] if index + 1 < len(source) else ""
+        if state != "code":
+            state, extra = _java_advance_state(source, index, state)
+            index += 1 + (extra - index)
+            continue
+        state, extra = _java_advance_state(source, index, state)
+        if state != "code":
+            index += 1 + (extra - index)
+            continue
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return index
+        index += 1
+    return -1
+
+
+def _iter_textview_set_text_arguments(source):
+    """Yield the argument text of Java setText(...) calls, ignoring comments."""
+    index = 0
+    state = "code"
+    while index < len(source):
+        char = source[index]
+        following = source[index + 1] if index + 1 < len(source) else ""
+        if state != "code":
+            state, extra = _java_advance_state(source, index, state)
+            index += 1 + (extra - index)
+            continue
+        state, extra = _java_advance_state(source, index, state)
+        if state != "code":
+            index += 1 + (extra - index)
+            continue
+        if source.startswith("setText", index):
+            before_ok = index == 0 or not (source[index - 1].isalnum() or source[index - 1] in "_$)")
+            after_name = index + len("setText")
+            after_ok = after_name == len(source) or not (source[after_name].isalnum() or source[after_name] in "_$")
+            if before_ok and after_ok:
+                opening = after_name
+                while opening < len(source) and source[opening].isspace():
+                    opening += 1
+                if opening < len(source) and source[opening] == "(":
+                    closing = _matching_java_paren(source, opening)
+                    if closing >= 0:
+                        yield source[opening + 1:closing]
+                        index = closing + 1
+                        continue
+        index += 1
+
+
+def _first_java_argument(arguments_text):
+    """Split the first argument on a comma outside nested Java delimiters."""
+    paren = bracket = brace = 0
+    state = "code"
+    index = 0
+    while index < len(arguments_text):
+        char = arguments_text[index]
+        following = arguments_text[index + 1] if index + 1 < len(arguments_text) else ""
+        if state != "code":
+            state, extra = _java_advance_state(arguments_text, index, state)
+            index += 1 + (extra - index)
+            continue
+        state, extra = _java_advance_state(arguments_text, index, state)
+        if state != "code":
+            index += 1 + (extra - index)
+            continue
+        if char == "(":
+            paren += 1
+        elif char == ")":
+            paren -= 1
+        elif char == "[":
+            bracket += 1
+        elif char == "]":
+            bracket -= 1
+        elif char == "{":
+            brace += 1
+        elif char == "}":
+            brace -= 1
+        elif char == "," and paren == bracket == brace == 0:
+            return arguments_text[:index].strip()
+        index += 1
+    return arguments_text.strip()
+
+
+def _strip_java_outer_parentheses(expression):
+    """Remove balanced parentheses that wrap an entire Java expression."""
+    result = expression.strip()
+    while result.startswith("("):
+        closing = _matching_java_paren(result, 0)
+        if closing != len(result) - 1:
+            break
+        result = result[1:-1].strip()
+    return result
+
+
+def _split_top_level_ternary(expression):
+    """Return the two arms of the outermost ?:, or None when absent."""
+    paren = bracket = brace = 0
+    question = -1
+    nested_questions = 0
+    state = "code"
+    index = 0
+    while index < len(expression):
+        char = expression[index]
+        following = expression[index + 1] if index + 1 < len(expression) else ""
+        if state != "code":
+            state, extra = _java_advance_state(expression, index, state)
+            index += 1 + (extra - index)
+            continue
+        state, extra = _java_advance_state(expression, index, state)
+        if state != "code":
+            index += 1 + (extra - index)
+            continue
+        if char == "(":
+            paren += 1
+        elif char == ")":
+            paren -= 1
+        elif char == "[":
+            bracket += 1
+        elif char == "]":
+            bracket -= 1
+        elif char == "{":
+            brace += 1
+        elif char == "}":
+            brace -= 1
+        elif paren == bracket == brace == 0 and char == "?":
+            if question < 0:
+                question = index
+            nested_questions += 1
+        elif paren == bracket == brace == 0 and char == ":" and nested_questions:
+            nested_questions -= 1
+            if nested_questions == 0:
+                return expression[:question].strip(), expression[question + 1:index].strip(), expression[index + 1:].strip()
+        index += 1
+    return None
+
+
+def _is_direct_string_resource(expression):
+    value = _strip_java_outer_parentheses(expression)
+    return bool(re.fullmatch(r"R\s*\.\s*string\s*\.\s*[A-Za-z_][A-Za-z0-9_]*", value))
+
+
+def _is_string_resource_id_expression(expression):
+    """Recognize a raw R.string id or a nested ternary made only of such ids."""
+    value = _strip_java_outer_parentheses(expression)
+    if _is_direct_string_resource(value):
+        return True
+    nested = _split_top_level_ternary(value)
+    return bool(nested and _is_string_resource_id_expression(nested[1])
+                and _is_string_resource_id_expression(nested[2]))
+
+
+def mixed_set_text_resource_ternaries(source):
+    """Find setText ternaries mixing an int R.string id and a CharSequence.
+
+    TextView.setText(int) and setText(CharSequence) are both valid overloads,
+    but Java cannot type a ternary whose one arm is a raw resource id and whose
+    other arm is a String. Convert the resource arm with getString(), or use
+    resource ids in both arms.
+    """
+    problems = []
+    for arguments in _iter_textview_set_text_arguments(source):
+        first = _first_java_argument(arguments)
+        ternary = _split_top_level_ternary(_strip_java_outer_parentheses(first))
+        if ternary is None:
+            continue
+        _, when_true, when_false = ternary
+        true_is_id = _is_string_resource_id_expression(when_true)
+        false_is_id = _is_string_resource_id_expression(when_false)
+        if true_is_id != false_is_id:
+            problems.append((when_true, when_false))
+    return problems
+
+
 # Vérifications unitaires du scanner AAPT2 : les ressources invalides doivent
 # échouer avant d'atteindre la compilation Android, et les formes valides passer.
 for sample, expected_error, label in (
@@ -81,6 +298,19 @@ for sample, expected_error, label in (
         (r"\\u20ZZ", False, "antislash littéral suivi de u")):
     require(bool(validate_aapt_string_text(sample)) == expected_error,
             f"Auto-test du validateur AAPT2 incorrect : {label}")
+
+# Vérifier aussi les surcharges TextView.setText(int) / setText(CharSequence).
+# Une ternaire ne doit pas mélanger un identifiant R.string brut et une String.
+for sample, expected_problem, label in (
+        ("view.setText(empty ? R.string.none : buildSummary());", True, "ressource int contre String"),
+        ("view.setText(empty ? R.string.none : R.string.other);", False, "deux identifiants de ressource"),
+        ("view.setText(empty ? getString(R.string.none) : buildSummary());", False, "deux branches CharSequence"),
+        ("view.setText(empty ? (R.string.none) : (R.string.other));", False, "ressources entourées de parenthèses"),
+        ("view.setText(empty ? R.string.none : (other ? R.string.a : R.string.b));", False, "branche ressource imbriquée"),
+        ("view.setText(empty ? R.string.none : (other ? \"a\" : \"b\"));", True, "branche textuelle imbriquée"),
+        ("// view.setText(empty ? R.string.none : buildSummary());\nview.setText(\"ok\");", False, "appel présent seulement dans un commentaire")):
+    require(bool(mixed_set_text_resource_ternaries(sample)) == expected_problem,
+            f"Auto-test des types setText incorrect : {label}")
 
 # 1) XML bien formés.
 xml_files = sorted(p for p in MAIN.rglob("*.xml") if p.is_file())
@@ -169,6 +399,11 @@ for path in java_files:
     for typ, name in r_ref_pattern.findall(text):
         if name not in resources.get(typ, set()) and not (typ == "style" and name.replace("_", ".") in resources.get(typ, set())):
             errors.append(f"Référence Java sans ressource R.{typ}.{name} dans {path.relative_to(ROOT)}")
+    for true_arm, false_arm in mixed_set_text_resource_ternaries(text):
+        errors.append(
+            f"Ternaire setText mélange un identifiant R.string (int) et un texte (CharSequence) "
+            f"dans {path.relative_to(ROOT)} : {true_arm} : {false_arm} ; convertir la ressource avec getString()"
+        )
 
 # 5) Manifest : composants, permissions et foreground service.
 manifest_path = MAIN / "AndroidManifest.xml"
