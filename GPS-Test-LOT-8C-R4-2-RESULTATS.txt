@@ -1,0 +1,32 @@
+GPS-Test — LOT 8C-R4.2 — résultats des vérifications locales
+Date : 30 novembre 2026
+Base : LOT 8C-R4.1 (validation GitHub confirmée par l'utilisateur)
+
+TESTS JVM
+Commande : bash tools/run_jvm_tests.sh
+Résultat : 54 suites, 1 818 assertions réussies, 0 échec.
+Nouvelle suite : TrackingStateReceiverDopSnapshotTest.java
+Le test concurrent publie 25 000 trames GSA à champs corrélés et vérifie l'absence de mélange entre générations.
+
+AUDITS STATIQUES
+- python3 -m py_compile tools/*.py : OK
+- python3 tools/verify_android_project.py : 18 XML et 98 sources Java, AAPT2/ressources/manifeste/permissions/FGS/SDK/Edge-to-Edge : OK
+- python3 tools/verify_offline_map_architecture.py : 117 fichiers, aucun moteur/provider raster : OK
+- verify_gpx_async_open.py : OK
+- verify_gpx_checkpoint.py : OK
+- verify_gpx_recovery.py : OK
+- verify_gpx_recovery_publication.py : OK
+- verify_gpx_recovery_retry.py : OK
+- verify_gpx_recovery_retention.py : OK
+- verify_gpx_recovery_management.py : OK
+- verify_gpx_recovery_verification.py : OK
+- verify_tracking_position_snapshot.py : OK
+- verify_tracking_receiver_dop_snapshot.py : OK
+
+COMPILATION ANDROID / LINT
+Aucune compilation Android, Gradle, assembleDebug ou lintDebug n'a été lancée par l'assistant.
+La compilation Android et Android Lint de R4.2 doivent être exécutés par l'utilisateur via GitHub Actions.
+Les essais ADB, téléphone réel, fournisseurs GNSS/OEM et scénarios terrain ne sont pas effectués.
+
+PÉRIMÈTRE
+Le lot ajoute un snapshot immuable regroupant HDOP, VDOP, PDOP, fixType GSA et timestamp monotone. GGA HDOP/qualité restent séparés. Aucun changement des règles de fix, GPX, récupération, SAF, rétention ou cartographie.

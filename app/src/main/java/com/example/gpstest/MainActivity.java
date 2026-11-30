@@ -799,7 +799,9 @@ public class MainActivity extends AppCompatActivity {
      * Les TEXTES sont construits par StatusHud, classe PURE testée hors
      * appareil. Ici, on ne fait que les poser sur les vues.
      */
-    private void renderHud(TrackingState.PositionSnapshot position) {
+    private void renderHud(TrackingState.PositionSnapshot position,
+                           TrackingState.ReceiverDopSnapshot receiverDop,
+                           long renderElapsedMs) {
         if (tvHudClock == null) return;
 
         tvHudClock.setText(StatusHud.clockLabel(System.currentTimeMillis()));
@@ -808,8 +810,7 @@ public class MainActivity extends AppCompatActivity {
         // on indique seulement la disponibilité de l'altitude sans prétendre
         // que Location.hasAltitude() est une preuve de solution 3D.
         boolean anyFix = state.isSignalOk();
-        long nowElapsed = android.os.SystemClock.elapsedRealtime();
-        int receiverFixType = state.getFreshNmeaFixType(nowElapsed, 5_000L);
+        int receiverFixType = receiverDop.freshFixType(renderElapsedMs, 5_000L);
         boolean altitudeAvailable = anyFix && position.hasAltitudeFix;
         tvHudFix.setText(StatusHud.fixLabel(receiverFixType, altitudeAvailable, anyFix));
         tvHudFix.setTextColor(getResources().getColor(
@@ -825,6 +826,10 @@ public class MainActivity extends AppCompatActivity {
         boolean running = state.isUserWantsTracking();
         boolean signalOk = state.isSignalOk();
         TrackingState.PositionSnapshot position = state.snapshotPosition();
+        final TrackingState.ReceiverDopSnapshot receiverDop = state.snapshotReceiverDop();
+        // Lire l'horloge après la capture : une trame publiée juste avant le
+        // snapshot ne peut pas avoir un horodatage monotone postérieur à now.
+        final long renderElapsedMs = android.os.SystemClock.elapsedRealtime();
 
         // ── LA BARRE DE STATUT DOIT DIRE POURQUOI, PAS SEULEMENT QUE ────
         //
@@ -888,7 +893,7 @@ public class MainActivity extends AppCompatActivity {
         // GRISAGE — on grise dès que la réception n'est pas valide, qu'on
         // ait déjà eu un fix ou non. Une position à 200 m de précision
         // affichée en pleine opacité est un mensonge, même si elle est neuve.
-        renderHud(position);
+        renderHud(position, receiverDop, renderElapsedMs);
 
         float alpha = (running && !signalOk) ? 0.35f : 1.0f;
         if (grpPosition != null) {
@@ -913,8 +918,7 @@ public class MainActivity extends AppCompatActivity {
             // une fois dans onCreate ne serait pas rafraîchie et donnerait
             // l'impression que le réglage ne marche pas.
             Units.System sys = Prefs.readUnits(this);
-            int freshType = state.getFreshNmeaFixType(
-                    android.os.SystemClock.elapsedRealtime(), 5_000L);
+            int freshType = receiverDop.freshFixType(renderElapsedMs, 5_000L);
             tvAlt.setText(position.hasAltitudeFix
                     ? Units.formatAltitude(sys, position.altitude)
                     : (freshType == 2 ? "— (fix 2D, altitude non résolue)"
@@ -945,8 +949,8 @@ public class MainActivity extends AppCompatActivity {
 
         // Qualité / DOP. GGA (type de correction) et GSA (dimension 2D/3D)
         // restent deux sources explicitement séparées.
-        long dopNowElapsed = android.os.SystemClock.elapsedRealtime();
-        int nmeaFixType = state.getFreshNmeaFixType(dopNowElapsed, 5_000L);
+        long dopNowElapsed = renderElapsedMs;
+        int nmeaFixType = receiverDop.freshFixType(dopNowElapsed, 5_000L);
         String qualityLabel = state.getFreshFixQuality(dopNowElapsed, 5_000L);
         String dimensionLabel = nmeaFixType == 2 ? "GSA 2D"
                 : nmeaFixType == 3 ? "GSA 3D"
@@ -957,14 +961,14 @@ public class MainActivity extends AppCompatActivity {
         } else {
             tvFixQuality.setText(qualityLabel == null ? "—" : "GGA " + qualityLabel);
         }
-        double rxH = state.getFreshRxHdop(dopNowElapsed, 5_000L);
+        double rxH = receiverDop.freshHdop(dopNowElapsed, 5_000L);
         String rxHSource = "GSA";
         if (!Double.isFinite(rxH) || rxH <= 0) {
             rxH = state.getFreshGgaHdop(dopNowElapsed, 5_000L);
             rxHSource = "GGA";
         }
-        double rxV = state.getFreshRxVdop(dopNowElapsed, 5_000L);
-        double rxP = state.getFreshRxPdop(dopNowElapsed, 5_000L);
+        double rxV = receiverDop.freshVdop(dopNowElapsed, 5_000L);
+        double rxP = receiverDop.freshPdop(dopNowElapsed, 5_000L);
         DopCalculator.Dop calc = state.getFreshCalcDop(dopNowElapsed, 5_000L);
         tvHdop.setText(formatDopPair(rxH, calc != null ? calc.hdop : Double.NaN, true,
                 Double.isFinite(rxH) && rxH > 0 ? rxHSource : "Rx"));

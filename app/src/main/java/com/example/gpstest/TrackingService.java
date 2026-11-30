@@ -3360,6 +3360,11 @@ public class TrackingService extends Service {
                 // à décider, un recul d'une heure ferait rejeter TOUS les
                 // points comme périmés pendant une heure.
                 final long nowElapsed = android.os.SystemClock.elapsedRealtime();
+                // GSA : dimension du fix et DOP proviennent d'une seule trame.
+                // La référence immuable est capturée une fois pour toute cette
+                // décision de position et l'éventuelle sérialisation GPX.
+                final TrackingState.ReceiverDopSnapshot receiverDop =
+                        state.snapshotReceiverDop();
                 // Android donne getElapsedRealtimeNanos() en NANOsecondes.
                 // On convertit une seule fois en MILLIsecondes pour les
                 // politiques de durée et l'ancre GPX. Une Location fabriquée
@@ -3406,7 +3411,7 @@ public class TrackingService extends Service {
                 // Lorsque le GSA est récent, son fixType fournit la dimension
                 // déclarée par le récepteur. En 2D explicite, on n'enregistre
                 // jamais l'altitude éventuellement propagée par l'OEM.
-                final int freshGsaFixType = state.getFreshNmeaFixType(nowElapsed, 5_000L);
+                final int freshGsaFixType = receiverDop.freshFixType(nowElapsed, 5_000L);
                 final boolean altitudeAvailable = location.hasAltitude()
                         && freshGsaFixType != 2;
 
@@ -3594,7 +3599,7 @@ public class TrackingService extends Service {
                     if (location.hasSpeed()) p.speedMps = location.getSpeed();
                     if (location.hasBearing()) p.courseDeg = location.getBearing();
                     if (location.hasAccuracy()) p.accuracyM = acc;
-                    double freshReceiverHdop = state.getFreshRxHdop(nowElapsed, 5_000L);
+                    double freshReceiverHdop = receiverDop.freshHdop(nowElapsed, 5_000L);
                     if (Double.isFinite(freshReceiverHdop)) p.hdop = (float) freshReceiverHdop;
                     appendPoint(p);
                     lastWriteElapsedMs = fixElapsed;

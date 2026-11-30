@@ -92,9 +92,63 @@ public final class TrackingState {
         }
     }
 
+    /**
+     * Instantané immuable d'une seule trame GSA.
+     * HDOP, VDOP, PDOP, dimension 2D/3D et horodatage monotone ont la même
+     * origine et ne doivent pas être lus depuis plusieurs getters successifs.
+     */
+    public static final class ReceiverDopSnapshot {
+        public final double hdop;
+        public final double vdop;
+        public final double pdop;
+        /** 1 = aucun fix, 2 = 2D, 3 = 3D, 0 = inconnu. */
+        public final int fixType;
+        /** Instant monotone de réception de la trame GSA, en millisecondes. */
+        public final long elapsedMs;
+
+        private ReceiverDopSnapshot(double hdop, double vdop, double pdop,
+                                    int fixType, long elapsedMs) {
+            this.hdop = hdop;
+            this.vdop = vdop;
+            this.pdop = pdop;
+            this.fixType = (fixType >= 1 && fixType <= 3) ? fixType : 0;
+            this.elapsedMs = Math.max(0L, elapsedMs);
+        }
+
+        private static ReceiverDopSnapshot empty() {
+            return new ReceiverDopSnapshot(Double.NaN, Double.NaN, Double.NaN, 0, 0L);
+        }
+
+        public boolean isFresh(long nowElapsedMs, long maxAgeMs) {
+            return elapsedMs > 0L && nowElapsedMs >= elapsedMs
+                    && maxAgeMs >= 0L && nowElapsedMs - elapsedMs <= maxAgeMs;
+        }
+
+        public double freshHdop(long nowElapsedMs, long maxAgeMs) {
+            return isFresh(nowElapsedMs, maxAgeMs) ? hdop : Double.NaN;
+        }
+
+        public double freshVdop(long nowElapsedMs, long maxAgeMs) {
+            return isFresh(nowElapsedMs, maxAgeMs) ? vdop : Double.NaN;
+        }
+
+        public double freshPdop(long nowElapsedMs, long maxAgeMs) {
+            return isFresh(nowElapsedMs, maxAgeMs) ? pdop : Double.NaN;
+        }
+
+        public int freshFixType(long nowElapsedMs, long maxAgeMs) {
+            return isFresh(nowElapsedMs, maxAgeMs) ? fixType : 0;
+        }
+    }
+
     /** Renvoie une référence immuable : tous les champs décrivent la même publication. */
     public PositionSnapshot snapshotPosition() {
         return position;
+    }
+
+    /** Une lecture volatile unique capture tous les champs de la même trame GSA. */
+    public ReceiverDopSnapshot snapshotReceiverDop() {
+        return receiverDop;
     }
 
     /** Publie un fix recevable en une seule opération atomique. */
@@ -198,15 +252,11 @@ public final class TrackingState {
     // ------------------------------------------------------------------
     // DOP
     // ------------------------------------------------------------------
-    private volatile double rxHdop = Double.NaN, rxVdop = Double.NaN, rxPdop = Double.NaN;
-    /** Instant monotone de réception des valeurs NMEA GSA. */
-    private volatile long rxDopElapsedMs = 0L;
-    /** HDOP rapporté par GGA : source de secours si GSA n'est pas émis. */
+    /** Publication atomique des valeurs et de l'horodatage issus d'une trame GSA. */
+    private volatile ReceiverDopSnapshot receiverDop = ReceiverDopSnapshot.empty();
+    /** HDOP rapporté par GGA : source de secours indépendante du GSA. */
     private volatile double ggaHdop = Double.NaN;
     private volatile long ggaHdopElapsedMs = 0L;
-    /** Type GSA : 1 aucun, 2D, 3D ; 0 inconnu ou périmé. */
-    private volatile int nmeaFixType = 0;
-    private volatile long nmeaFixTypeElapsedMs = 0L;
     /** Qualité GGA, indépendante de la dimension GSA et datée pour expirer. */
     private volatile String fixQuality = null;
     private volatile long fixQualityElapsedMs = 0L;
@@ -376,12 +426,9 @@ public final class TrackingState {
         cleanResult = null;
         maxCn0 = 0f;
         bandCounters = null;
-        rxHdop = rxVdop = rxPdop = Double.NaN;
-        rxDopElapsedMs = 0L;
+        resetReceiverDopSnapshot();
         ggaHdop = Double.NaN;
         ggaHdopElapsedMs = 0L;
-        nmeaFixType = 0;
-        nmeaFixTypeElapsedMs = 0L;
         fixQuality = null;
         fixQualityElapsedMs = 0L;
         calcDop = null;
@@ -577,32 +624,43 @@ public final class TrackingState {
     public String getBandSupport() { return bandSupport; }
     public void setBandSupport(String v) { this.bandSupport = v; }
 
-    public double getRxHdop() { return rxHdop; }
-    public void setRxHdop(double v) { this.rxHdop = v; }
-    public double getRxVdop() { return rxVdop; }
-    public void setRxVdop(double v) { this.rxVdop = v; }
-    public double getRxPdop() { return rxPdop; }
-    public void setRxPdop(double v) { this.rxPdop = v; }
+    public double getRxHdop() { return receiverDop.hdop; }
+    public synchronized void setRxHdop(double v) {
+        ReceiverDopSnapshot current = receiverDop;
+        receiverDop = new ReceiverDopSnapshot(v, current.vdop, current.pdop,
+                current.fixType, current.elapsedMs);
+    }
+    public double getRxVdop() { return receiverDop.vdop; }
+    public synchronized void setRxVdop(double v) {
+        ReceiverDopSnapshot current = receiverDop;
+        receiverDop = new ReceiverDopSnapshot(current.hdop, v, current.pdop,
+                current.fixType, current.elapsedMs);
+    }
+    public double getRxPdop() { return receiverDop.pdop; }
+    public synchronized void setRxPdop(double v) {
+        ReceiverDopSnapshot current = receiverDop;
+        receiverDop = new ReceiverDopSnapshot(current.hdop, current.vdop, v,
+                current.fixType, current.elapsedMs);
+    }
 
-    /** Publication atomique des valeurs GSA et de leur date de fraîcheur. */
+    /** Publie les trois DOP, le type de fix et la date issus de la même trame GSA. */
     public synchronized void setReceiverDop(double h, double v, double p,
                                              int fixType, long elapsedMs) {
-        rxHdop = h;
-        rxVdop = v;
-        rxPdop = p;
-        rxDopElapsedMs = Math.max(0L, elapsedMs);
-        nmeaFixType = (fixType >= 1 && fixType <= 3) ? fixType : 0;
-        nmeaFixTypeElapsedMs = Math.max(0L, elapsedMs);
+        receiverDop = new ReceiverDopSnapshot(h, v, p, fixType, elapsedMs);
     }
 
-    public synchronized double getFreshRxHdop(long nowElapsedMs, long maxAgeMs) {
-        return isFresh(nowElapsedMs, rxDopElapsedMs, maxAgeMs) ? rxHdop : Double.NaN;
+    private synchronized void resetReceiverDopSnapshot() {
+        receiverDop = ReceiverDopSnapshot.empty();
     }
-    public synchronized double getFreshRxVdop(long nowElapsedMs, long maxAgeMs) {
-        return isFresh(nowElapsedMs, rxDopElapsedMs, maxAgeMs) ? rxVdop : Double.NaN;
+
+    public double getFreshRxHdop(long nowElapsedMs, long maxAgeMs) {
+        return receiverDop.freshHdop(nowElapsedMs, maxAgeMs);
     }
-    public synchronized double getFreshRxPdop(long nowElapsedMs, long maxAgeMs) {
-        return isFresh(nowElapsedMs, rxDopElapsedMs, maxAgeMs) ? rxPdop : Double.NaN;
+    public double getFreshRxVdop(long nowElapsedMs, long maxAgeMs) {
+        return receiverDop.freshVdop(nowElapsedMs, maxAgeMs);
+    }
+    public double getFreshRxPdop(long nowElapsedMs, long maxAgeMs) {
+        return receiverDop.freshPdop(nowElapsedMs, maxAgeMs);
     }
     public synchronized void setGgaHdop(double value, long elapsedMs) {
         ggaHdop = value;
@@ -611,8 +669,8 @@ public final class TrackingState {
     public synchronized double getFreshGgaHdop(long nowElapsedMs, long maxAgeMs) {
         return isFresh(nowElapsedMs, ggaHdopElapsedMs, maxAgeMs) ? ggaHdop : Double.NaN;
     }
-    public synchronized int getFreshNmeaFixType(long nowElapsedMs, long maxAgeMs) {
-        return isFresh(nowElapsedMs, nmeaFixTypeElapsedMs, maxAgeMs) ? nmeaFixType : 0;
+    public int getFreshNmeaFixType(long nowElapsedMs, long maxAgeMs) {
+        return receiverDop.freshFixType(nowElapsedMs, maxAgeMs);
     }
     private static boolean isFresh(long now, long sample, long maxAge) {
         return sample > 0L && now >= sample && maxAge >= 0L && now - sample <= maxAge;
