@@ -799,7 +799,7 @@ public class MainActivity extends AppCompatActivity {
      * Les TEXTES sont construits par StatusHud, classe PURE testée hors
      * appareil. Ici, on ne fait que les poser sur les vues.
      */
-    private void renderHud() {
+    private void renderHud(TrackingState.PositionSnapshot position) {
         if (tvHudClock == null) return;
 
         tvHudClock.setText(StatusHud.clockLabel(System.currentTimeMillis()));
@@ -810,7 +810,7 @@ public class MainActivity extends AppCompatActivity {
         boolean anyFix = state.isSignalOk();
         long nowElapsed = android.os.SystemClock.elapsedRealtime();
         int receiverFixType = state.getFreshNmeaFixType(nowElapsed, 5_000L);
-        boolean altitudeAvailable = anyFix && state.hasAltitudeFix();
+        boolean altitudeAvailable = anyFix && position.hasAltitudeFix;
         tvHudFix.setText(StatusHud.fixLabel(receiverFixType, altitudeAvailable, anyFix));
         tvHudFix.setTextColor(getResources().getColor(
                 StatusHud.fixColorRes(receiverFixType, anyFix, altitudeAvailable), getTheme()));
@@ -824,6 +824,7 @@ public class MainActivity extends AppCompatActivity {
     private void renderState() {
         boolean running = state.isUserWantsTracking();
         boolean signalOk = state.isSignalOk();
+        TrackingState.PositionSnapshot position = state.snapshotPosition();
 
         // ── LA BARRE DE STATUT DOIT DIRE POURQUOI, PAS SEULEMENT QUE ────
         //
@@ -887,7 +888,7 @@ public class MainActivity extends AppCompatActivity {
         // GRISAGE — on grise dès que la réception n'est pas valide, qu'on
         // ait déjà eu un fix ou non. Une position à 200 m de précision
         // affichée en pleine opacité est un mensonge, même si elle est neuve.
-        renderHud();
+        renderHud(position);
 
         float alpha = (running && !signalOk) ? 0.35f : 1.0f;
         if (grpPosition != null) {
@@ -903,9 +904,9 @@ public class MainActivity extends AppCompatActivity {
         }
 
         // Position
-        if (state.hasFix()) {
-            tvLat.setText(Utils.formatDms(state.getLatitude(), true));
-            tvLon.setText(Utils.formatDms(state.getLongitude(), false));
+        if (position.hasFix) {
+            tvLat.setText(Utils.formatDms(position.latitude, true));
+            tvLon.setText(Utils.formatDms(position.longitude, false));
             // LES UNITÉS SONT LUES À CHAQUE TICK, PAS MÉMORISÉES.
             // Un utilisateur qui change m/s -> mph dans les réglages voit le
             // changement au retour, sans redémarrer l'app. Une préférence lue
@@ -914,15 +915,15 @@ public class MainActivity extends AppCompatActivity {
             Units.System sys = Prefs.readUnits(this);
             int freshType = state.getFreshNmeaFixType(
                     android.os.SystemClock.elapsedRealtime(), 5_000L);
-            tvAlt.setText(state.hasAltitudeFix()
-                    ? Units.formatAltitude(sys, state.getAltitude())
+            tvAlt.setText(position.hasAltitudeFix
+                    ? Units.formatAltitude(sys, position.altitude)
                     : (freshType == 2 ? "— (fix 2D, altitude non résolue)"
                             : "— (altitude non fournie)"));
-            tvAcc.setText(Units.formatAccuracy(sys, state.getAccuracy()));
-            tvSpeed.setText(Units.formatSpeed(sys, state.getSpeedMps()));
-            tvBearing.setText(Float.isNaN(state.getBearingDeg())
-                    ? "Cap en attente" : Utils.formatBearing(state.getBearingDeg()));
-            renderDatumAndAstro();
+            tvAcc.setText(Units.formatAccuracy(sys, position.accuracy));
+            tvSpeed.setText(Units.formatSpeed(sys, position.speedMps));
+            tvBearing.setText(Float.isNaN(position.bearingDeg)
+                    ? "Cap en attente" : Utils.formatBearing(position.bearingDeg));
+            renderDatumAndAstro(position);
         } else {
             tvLat.setText("—"); tvLon.setText("—"); tvAlt.setText("—"); tvAcc.setText("—");
             tvSpeed.setText("—"); tvBearing.setText("—"); tvDatumPos.setText("—");
@@ -1226,9 +1227,10 @@ public class MainActivity extends AppCompatActivity {
      * zéro, ce qui donnerait un « nord vrai » qui n'en est pas un.
      */
     private void refreshDeclination() {
-        double lat = state.getLatitude();
-        double lon = state.getLongitude();
-        if (!state.hasFix() || Double.isNaN(lat) || Double.isNaN(lon)) return;
+        TrackingState.PositionSnapshot position = state.snapshotPosition();
+        double lat = position.latitude;
+        double lon = position.longitude;
+        if (!position.hasFix || Double.isNaN(lat) || Double.isNaN(lon)) return;
 
         long now = System.currentTimeMillis();
         long day = Math.floorDiv(now + TimeZone.getDefault().getOffset(now), 86_400_000L);
@@ -1240,7 +1242,7 @@ public class MainActivity extends AppCompatActivity {
                 || Math.abs(lon - declinationLon) > 0.01;
         if (!need) return;
 
-        float d = CompassSensor.declinationAt(lat, lon, state.getAltitude(), now);
+        float d = CompassSensor.declinationAt(lat, lon, position.altitude, now);
         if (Float.isNaN(d)) return;    // échec : on garde l'ancienne valeur
 
         declinationDeg = d;
@@ -1249,9 +1251,9 @@ public class MainActivity extends AppCompatActivity {
         declinationDay = day;
     }
 
-    private void renderDatumAndAstro() {
-        double lat = state.getLatitude();
-        double lon = state.getLongitude();
+    private void renderDatumAndAstro(TrackingState.PositionSnapshot position) {
+        double lat = position.latitude;
+        double lon = position.longitude;
 
         // ── Position dans le datum et en UTM : recalculés SEULEMENT si la
         // position ou le datum a changé. La rampe GNSS fait osciller la

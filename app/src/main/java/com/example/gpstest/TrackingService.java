@@ -843,7 +843,7 @@ public class TrackingService extends Service {
         running = false;
         state.setUserWantsTracking(false);
         state.setSignalOk(false);
-        state.setHasFix(false);
+        state.markFixUnavailable(false);
         state.setTrackingNotice("Permission de localisation retirée : suivi arrêté. La trace locale est conservée jusqu'au dernier point écrit.");
 
         ui.removeCallbacks(notificationTick);
@@ -1520,12 +1520,10 @@ public class TrackingService extends Service {
         }
 
         state.setSuspended(true);
-        state.setHasFix(false);
+        state.markFixUnavailable(true);
         state.setSignalOk(false);
         // Sans fix, la vue doit l'afficher : sinon la dernière position
         // reste figée à l'écran et laisse croire que tout marche encore.
-        state.setSpeedMps(Float.NaN);
-        state.setBearingDeg(Float.NaN);
         persistSession();
         updateNotification();
         state.notifyChanged();
@@ -3427,7 +3425,6 @@ public class TrackingService extends Service {
                         fixElapsed, nowElapsed, satsUsed, activeConstellations, altitudeAvailable);
 
                 state.setSignalOk(fixTracker.isOk());
-                state.setHasAltitudeFix(d.accept && altitudeAvailable);
                 state.setFixAgeMs(fixTracker.ageSinceLastGoodMs(nowElapsed));
                 state.setLostForMs(fixTracker.lostForMs(nowElapsed));
                 state.setRejectReason(d.accept ? null : d.reason.label);
@@ -3442,9 +3439,6 @@ public class TrackingService extends Service {
                     if (!fixTracker.isEpochSet()) {
                         fixTracker.beginEpoch(fixWall, fixElapsed);
                     }
-                    state.setHasFix(true);
-                    state.setLatitude(lat);
-                    state.setLongitude(lon);
                     // L'ALTITUDE N'EST PLUS JAMAIS ÉCRASÉE PAR NaN.
                     //
                     // Avant, on faisait setAltitude(hasAltitude() ? … : NaN).
@@ -3457,12 +3451,19 @@ public class TrackingService extends Service {
                     // La règle appliquée : on GARDE la dernière altitude 3D
                     // connue, et on marque séparément hasAltitudeFix=false.
                     // Le fix horizontal 2D reste valide et s'affiche en ambre.
-                    if (altitudeAvailable && Double.isFinite(location.getAltitude())) {
-                        state.setAltitude(location.getAltitude());
-                    }
-                    state.setAccuracy(acc);
-                    state.setSpeedMps(location.hasSpeed() ? location.getSpeed() : Float.NaN);
-                    state.setBearingDeg(location.hasBearing() ? location.getBearing() : Float.NaN);
+                    double altitudeCandidate = altitudeAvailable
+                            ? location.getAltitude() : Double.NaN;
+                    boolean replaceAltitude = altitudeAvailable
+                            && Double.isFinite(altitudeCandidate);
+                    state.publishAcceptedPosition(lat, lon, altitudeCandidate,
+                            replaceAltitude, acc,
+                            location.hasSpeed() ? location.getSpeed() : Float.NaN,
+                            location.hasBearing() ? location.getBearing() : Float.NaN,
+                            altitudeAvailable);
+                } else {
+                    // Un callback rejeté ne remplace pas la dernière position,
+                    // mais invalide l'indicateur d'altitude courant comme avant.
+                    state.setHasAltitudeFix(false);
                 }
 
                 // ══════════════════════════════════════════════════════════
@@ -3618,7 +3619,7 @@ public class TrackingService extends Service {
                 fixTracker.forceLoss();
                 pendingSegmentBreak = true;
                 sampler.breakSegment();
-                state.setHasFix(false);
+                state.markFixUnavailable(false);
                 state.setSignalOk(false);
                 flushNow();
                 persistSession();

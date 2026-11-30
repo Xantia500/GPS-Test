@@ -76,6 +76,9 @@ jobs:
       - name: Verify manual recovered GPX content and SAF snapshot
         run: python3 tools/verify_gpx_recovery_verification.py
 
+      - name: Verify atomic GNSS position snapshot contract
+        run: python3 tools/verify_tracking_position_snapshot.py
+
       - name: JVM regression tests
         run: bash tools/run_jvm_tests.sh
 

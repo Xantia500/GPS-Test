@@ -22,6 +22,120 @@ public final class TrackingState {
         return INSTANCE;
     }
 
+    /** Instantané cohérent et immuable de la dernière position recevable. */
+    public static final class PositionSnapshot {
+        public final boolean hasFix;
+        public final double latitude;
+        public final double longitude;
+        public final double altitude;
+        public final float accuracy;
+        public final float speedMps;
+        public final float bearingDeg;
+        public final boolean hasAltitudeFix;
+
+        private PositionSnapshot(boolean hasFix, double latitude, double longitude,
+                                 double altitude, float accuracy, float speedMps,
+                                 float bearingDeg, boolean hasAltitudeFix) {
+            this.hasFix = hasFix;
+            this.latitude = latitude;
+            this.longitude = longitude;
+            this.altitude = altitude;
+            this.accuracy = accuracy;
+            this.speedMps = speedMps;
+            this.bearingDeg = bearingDeg;
+            this.hasAltitudeFix = hasAltitudeFix;
+        }
+
+        private static PositionSnapshot empty() {
+            return new PositionSnapshot(false, Double.NaN, Double.NaN, Double.NaN,
+                    Float.NaN, Float.NaN, Float.NaN, false);
+        }
+
+        private PositionSnapshot withHasFix(boolean value) {
+            return new PositionSnapshot(value, latitude, longitude, altitude,
+                    accuracy, speedMps, bearingDeg, hasAltitudeFix);
+        }
+
+        private PositionSnapshot withHasAltitudeFix(boolean value) {
+            return new PositionSnapshot(hasFix, latitude, longitude, altitude,
+                    accuracy, speedMps, bearingDeg, value);
+        }
+
+        private PositionSnapshot withLatitude(double value) {
+            return new PositionSnapshot(hasFix, value, longitude, altitude,
+                    accuracy, speedMps, bearingDeg, hasAltitudeFix);
+        }
+
+        private PositionSnapshot withLongitude(double value) {
+            return new PositionSnapshot(hasFix, latitude, value, altitude,
+                    accuracy, speedMps, bearingDeg, hasAltitudeFix);
+        }
+
+        private PositionSnapshot withAltitude(double value) {
+            return new PositionSnapshot(hasFix, latitude, longitude, value,
+                    accuracy, speedMps, bearingDeg, hasAltitudeFix);
+        }
+
+        private PositionSnapshot withAccuracy(float value) {
+            return new PositionSnapshot(hasFix, latitude, longitude, altitude,
+                    value, speedMps, bearingDeg, hasAltitudeFix);
+        }
+
+        private PositionSnapshot withSpeedMps(float value) {
+            return new PositionSnapshot(hasFix, latitude, longitude, altitude,
+                    accuracy, value, bearingDeg, hasAltitudeFix);
+        }
+
+        private PositionSnapshot withBearingDeg(float value) {
+            return new PositionSnapshot(hasFix, latitude, longitude, altitude,
+                    accuracy, speedMps, value, hasAltitudeFix);
+        }
+    }
+
+    /** Renvoie une référence immuable : tous les champs décrivent la même publication. */
+    public PositionSnapshot snapshotPosition() {
+        return position;
+    }
+
+    /** Publie un fix recevable en une seule opération atomique. */
+    public synchronized void setPosition(double latitude, double longitude, double altitude,
+                                         float accuracy, float speedMps, float bearingDeg,
+                                         boolean hasFix, boolean hasAltitudeFix) {
+        position = new PositionSnapshot(hasFix, latitude, longitude, altitude,
+                accuracy, speedMps, bearingDeg, hasAltitudeFix);
+    }
+
+    /**
+     * Publie un nouveau fix accepté en conservant atomiquement la dernière
+     * altitude connue lorsque le nouveau Location n'en fournit pas une fiable.
+     */
+    public synchronized void publishAcceptedPosition(double latitude, double longitude,
+                                                      double altitudeCandidate,
+                                                      boolean replaceAltitude,
+                                                      float accuracy, float speedMps,
+                                                      float bearingDeg,
+                                                      boolean hasAltitudeFix) {
+        PositionSnapshot current = position;
+        double retainedAltitude = replaceAltitude
+                ? altitudeCandidate : current.altitude;
+        position = new PositionSnapshot(true, latitude, longitude, retainedAltitude,
+                accuracy, speedMps, bearingDeg, hasAltitudeFix);
+    }
+
+    /** Marque la position comme non actuelle sans effacer les dernières coordonnées. */
+    public synchronized void markFixUnavailable(boolean clearMotion) {
+        PositionSnapshot current = position;
+        position = new PositionSnapshot(false, current.latitude, current.longitude,
+                current.altitude, current.accuracy,
+                clearMotion ? Float.NaN : current.speedMps,
+                clearMotion ? Float.NaN : current.bearingDeg,
+                current.hasAltitudeFix);
+    }
+
+    private synchronized void resetPositionSnapshot() {
+        position = PositionSnapshot.empty();
+    }
+
     // ------------------------------------------------------------------
     // Intention de l'utilisateur (persiste tant qu'il n'appuie pas sur ARRÊTER)
     // ------------------------------------------------------------------
@@ -36,17 +150,17 @@ public final class TrackingState {
     /** Horloge monotone : durées et TTFF, jamais currentTimeMillis(). */
     private volatile long sessionStartElapsedMs = 0;
     private volatile long firstFixElapsedMs = -1;
-    private volatile boolean hasFix = false;
 
     // ------------------------------------------------------------------
-    // Position
+    // Position — publication atomique par référence immuable
     // ------------------------------------------------------------------
-    private volatile double latitude = Double.NaN;
-    private volatile double longitude = Double.NaN;
-    private volatile double altitude = Double.NaN;
-    private volatile float accuracy = Float.NaN;
-    private volatile float speedMps = Float.NaN;
-    private volatile float bearingDeg = Float.NaN;
+    /**
+     * Les champs d'une position appartiennent au même Location. Une série de
+     * champs volatile isolés ne garantit pas qu'un lecteur voie la même
+     * génération pour latitude, longitude, altitude et précision. Cette
+     * référence volatile publie un instantané complet en une seule écriture.
+     */
+    private volatile PositionSnapshot position = PositionSnapshot.empty();
 
     // ------------------------------------------------------------------
     // Satellites
@@ -69,8 +183,8 @@ public final class TrackingState {
     private volatile int pointsFailedAfterQueue = 0;
     private volatile int gpxWriteQueueDepth = 0;
     private volatile int pointsSkipped = 0;
-    /** false lorsque la dernière position est un fix 2D sans altitude valide. */
-    private volatile boolean hasAltitudeFix = false;
+    // hasAltitudeFix est inclus dans PositionSnapshot pour rester cohérent
+    // avec l'altitude conservée lors d'un fix 2D.
 
     /** Raison du rejet par le mode (précision), ou null. */
     private volatile String modeReject = null;
@@ -246,13 +360,7 @@ public final class TrackingState {
         firstFixMs = -1;
         sessionStartElapsedMs = Math.max(0L, nowElapsedMs);
         firstFixElapsedMs = -1L;
-        hasFix = false;
-        latitude = Double.NaN;
-        longitude = Double.NaN;
-        altitude = Double.NaN;
-        accuracy = Float.NaN;
-        speedMps = Float.NaN;
-        bearingDeg = Float.NaN;
+        resetPositionSnapshot();
         synchronized (satellites) { satellites.clear(); }
         satellitesSeen = 0;
         satellitesUsed = 0;
@@ -263,7 +371,7 @@ public final class TrackingState {
         resetTrackCountersAndGetEpoch();
         gpxDurabilityWarning = null;
         trackingNotice = null;
-        hasAltitudeFix = false;
+        // L'instantané vide remet également hasAltitudeFix à false.
         modeReject = null;
         cleanResult = null;
         maxCn0 = 0f;
@@ -317,21 +425,43 @@ public final class TrackingState {
     public long getSessionStartElapsedMs() { return sessionStartElapsedMs; }
     public long getFirstFixElapsedMs() { return firstFixElapsedMs; }
     public void setFirstFixElapsedMs(long v) { this.firstFixElapsedMs = v; }
-    public boolean hasFix() { return hasFix; }
-    public void setHasFix(boolean v) { this.hasFix = v; }
+    public boolean hasFix() { return position.hasFix; }
+    public synchronized void setHasFix(boolean v) {
+        PositionSnapshot current = position;
+        position = current.withHasFix(v);
+    }
 
-    public double getLatitude() { return latitude; }
-    public void setLatitude(double v) { this.latitude = v; }
-    public double getLongitude() { return longitude; }
-    public void setLongitude(double v) { this.longitude = v; }
-    public double getAltitude() { return altitude; }
-    public void setAltitude(double v) { this.altitude = v; }
-    public float getAccuracy() { return accuracy; }
-    public void setAccuracy(float v) { this.accuracy = v; }
-    public float getSpeedMps() { return speedMps; }
-    public void setSpeedMps(float v) { this.speedMps = v; }
-    public float getBearingDeg() { return bearingDeg; }
-    public void setBearingDeg(float v) { this.bearingDeg = v; }
+    /** Getters historiques conservés ; l'UI qui lit plusieurs champs doit utiliser snapshotPosition(). */
+    public double getLatitude() { return position.latitude; }
+    public synchronized void setLatitude(double v) {
+        PositionSnapshot current = position;
+        position = current.withLatitude(v);
+    }
+    public double getLongitude() { return position.longitude; }
+    public synchronized void setLongitude(double v) {
+        PositionSnapshot current = position;
+        position = current.withLongitude(v);
+    }
+    public double getAltitude() { return position.altitude; }
+    public synchronized void setAltitude(double v) {
+        PositionSnapshot current = position;
+        position = current.withAltitude(v);
+    }
+    public float getAccuracy() { return position.accuracy; }
+    public synchronized void setAccuracy(float v) {
+        PositionSnapshot current = position;
+        position = current.withAccuracy(v);
+    }
+    public float getSpeedMps() { return position.speedMps; }
+    public synchronized void setSpeedMps(float v) {
+        PositionSnapshot current = position;
+        position = current.withSpeedMps(v);
+    }
+    public float getBearingDeg() { return position.bearingDeg; }
+    public synchronized void setBearingDeg(float v) {
+        PositionSnapshot current = position;
+        position = current.withBearingDeg(v);
+    }
 
     public int getSatellitesSeen() { return satellitesSeen; }
     public void setSatellitesSeen(int v) { this.satellitesSeen = v; }
@@ -430,8 +560,11 @@ public final class TrackingState {
     }
     public int getGpxWriteQueueDepth() { return gpxWriteQueueDepth; }
     public void setGpxWriteQueueDepth(int v) { this.gpxWriteQueueDepth = Math.max(0, v); }
-    public boolean hasAltitudeFix() { return hasAltitudeFix; }
-    public void setHasAltitudeFix(boolean v) { this.hasAltitudeFix = v; }
+    public boolean hasAltitudeFix() { return position.hasAltitudeFix; }
+    public synchronized void setHasAltitudeFix(boolean v) {
+        PositionSnapshot current = position;
+        position = current.withHasAltitudeFix(v);
+    }
 
     /** Points valides mais écartés par la politique d'espacement. */
     public int getPointsSkipped() { return pointsSkipped; }

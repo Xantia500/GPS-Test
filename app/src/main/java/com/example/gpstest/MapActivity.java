@@ -399,8 +399,9 @@ public class MapActivity extends Activity {
     private void updateMyPosition() {
         if (renderer == null) return;
         TrackingState st = TrackingState.get();
-        double lat = st.getLatitude();
-        double lon = st.getLongitude();
+        TrackingState.PositionSnapshot position = st.snapshotPosition();
+        double lat = position.latitude;
+        double lon = position.longitude;
         if (!Double.isFinite(lat) || !Double.isFinite(lon)
                 || Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
 
@@ -439,7 +440,8 @@ public class MapActivity extends Activity {
             return;
         }
         TrackingState state = TrackingState.get();
-        double lat = state.getLatitude(), lon = state.getLongitude();
+        TrackingState.PositionSnapshot position = state.snapshotPosition();
+        double lat = position.latitude, lon = position.longitude;
         boolean havePosition = Double.isFinite(lat) && Double.isFinite(lon)
                 && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
         boolean covered = havePosition && renderer.coversCoordinate(lat, lon);
@@ -515,8 +517,9 @@ public class MapActivity extends Activity {
         Compass.North north = Prefs.readCompassNorth(this);
         float declination = Float.NaN;
         if (north == Compass.North.TRUE) {
-            declination = CompassSensor.declinationAt(state.getLatitude(), state.getLongitude(),
-                    state.getAltitude(), System.currentTimeMillis());
+            TrackingState.PositionSnapshot position = state.snapshotPosition();
+            declination = CompassSensor.declinationAt(position.latitude, position.longitude,
+                    position.altitude, System.currentTimeMillis());
         }
         float heading = Compass.toReference(magnetic, declination, north);
         float rotation = MapOrientationCalculator.headingUpRotation(heading);

@@ -1,0 +1,40 @@
+GPS-TEST ANDROID — LOT 8C-R4.1
+Publication atomique d'un instantané de position GNSS
+Date : 30 novembre 2026
+Base : LOT 8C-R2C.6 (compilation GitHub confirmée par l'utilisateur)
+
+TESTS JVM
+- 53 suites
+- 1 801 assertions
+- 0 échec
+
+AUDITS STATIQUES
+- py_compile tools/*.py : OK
+- verify_android_project.py : 18 XML / 98 sources Java : OK
+- verify_offline_map_architecture.py : 117 fichiers : OK
+- verify_gpx_async_open.py : OK
+- verify_gpx_checkpoint.py : OK
+- verify_gpx_recovery.py : OK
+- verify_gpx_recovery_publication.py : OK
+- verify_gpx_recovery_retry.py : OK
+- verify_gpx_recovery_retention.py : OK
+- verify_gpx_recovery_management.py : OK
+- verify_gpx_recovery_verification.py : OK
+- verify_tracking_position_snapshot.py : OK
+
+CHANGEMENTS
+- PositionSnapshot immuable avec une référence volatile de publication.
+- Publication synchronisée d'un fix accepté avec conservation atomique de l'altitude.
+- Invalidation groupée d'un fix perdu/suspendu sans effacer les coordonnées connues.
+- MainActivity utilise un snapshot unique par rendu, partagé entre le bandeau et les données détaillées.
+- MapActivity lit les champs de position depuis un même snapshot par opération.
+- Nouveau test JVM de concurrence : un écrivain publie 25 000 positions corrélées et un lecteur vérifie l'absence de mélange entre champs.
+- Nouveau contrôle statique branché dans GitHub Actions.
+
+NON EXÉCUTÉ PAR L'ASSISTANT
+- Aucune tâche Gradle ou compilation Android.
+- Aucun assembleDebug / lintDebug.
+- Aucun APK, test instrumenté, ADB ou test sur appareil.
+
+VALIDATION RESTANTE
+L'utilisateur doit lancer GitHub Actions sur le commit R4.1 et confirmer séparément JVM regression tests, Assemble debug APK et Run Android Lint. La compilation GitHub R2C.6 a été confirmée par l'utilisateur ; la candidate R4.1 reste à valider.
