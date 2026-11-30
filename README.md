@@ -6,7 +6,7 @@ Application de test GNSS complète : position, satellites multi-constellations *
 
 **Écrite entièrement en Java**, interface en **XML** — volontairement, pour l'apprentissage.
 
-> **État courant — 30 novembre 2026 (LOT 8C-R2C.5-AAPT.1 + correctif R2C.5-LINT.1 en attente de CI) :** R2C.5 ajoute l'écran consultatif de gestion des copies récupérées ; AAPT.1 a corrigé les apostrophes Android non échappées dans les ressources. Le rapport GitHub post-AAPT.1 transmis ensuite bloque sur un seul `WrongConstant` dans `RecoveryManagementActivity.java` (`TextView.setBreakStrategy(Layout.BREAK_STRATEGY_HIGH_QUALITY)`), avec 215 avertissements. Le correctif LINT.1 supprime cet appel redondant, car `TextView` utilise déjà `BREAK_STRATEGY_HIGH_QUALITY` par défaut, et ajoute une garde structurelle. **Compilation Android et Lint après LINT.1 : à confirmer par l'utilisateur dans GitHub Actions.** La base R2C.5-AAPT.1 avait 51 suites JVM / 1 740 assertions et les audits statiques documentés ; ces résultats antérieurs ne valent pas validation de la nouvelle exécution Android. L'utilisateur effectue toutes les compilations Android via GitHub ; l'assistant ne lance ni Gradle, ni `assembleDebug`, ni `lintDebug`. Aucun fichier GitHub n'a été modifié par l'assistant. Le dossier de reprise courant est `docs/DOSSIER-REPRISE-ULTRA-EXHAUSTIF-2026-11-30-MAJ15.md`.
+> **État courant — 30 novembre 2026 (LOT 8C-R2C.6 candidat, après R2C.5-AAPT.1 + LINT.1) :** l'utilisateur a confirmé que la version R2C.5-LINT.1 passait sous GitHub ; le numéro de run et le SHA ne sont pas communiqués. Le nouveau lot R2C.6 ajoute une vérification manuelle et individuelle des copies récupérées : recalcul SHA-256 local, relecture SAF en lecture seule, comparaison longueur/empreinte et diagnostic de permission lecture seule. La candidate passe **52 suites JVM / 1 780 assertions / 0 échec**, l'audit Android statique (18 XML / 98 Java), l'audit cartographique (117 fichiers) et les contrôles structurels GPX/récupération. **Compilation Android et Lint de R2C.6 à effectuer par l'utilisateur dans GitHub Actions.** L'assistant ne lance ni Gradle, ni `assembleDebug`, ni `lintDebug`. Aucun fichier GitHub n'a été modifié par l'assistant. Le dossier de reprise courant est `docs/DOSSIER-REPRISE-ULTRA-EXHAUSTIF-2026-11-30-MAJ16.md`.
 
 > Les mentions de `osmdroid` et Mapnik dans l'historique des premières étapes ci-dessous sont historiques. Depuis le LOT 7G, aucun moteur raster/osmdroid n'est présent dans le code Android actif ; voir la section d'état réel et `docs/LOT_7G_CARTOGRAPHIE_LOCALE_ET_PIPELINE_GNSS.md`.
 
@@ -29,7 +29,7 @@ Application de test GNSS complète : position, satellites multi-constellations *
 | Android Lint | Après corrections API 31 et API 33, **succès rapporté par l'utilisateur** ; numéro du run, SHA et rapport Lint final restent à archiver |
 | Validation sur appareil | **Non réalisée / non documentée ici** ; ne pas assimiler une CI verte à un essai GNSS réel |
 
-Ce tableau et le paragraphe ci-dessus décrivent un état historique du LOT 8B, et non la candidate R2C.3. Pour l’état opérationnel courant, consulter le bloc d’état au début de ce README et le dossier MAJ15 (R2C.5-AAPT.1 + LINT.1). À la date du LOT 8B, les 38 suites JVM étaient compilées ensemble puis exécutées individuellement dans des processus séparés. Le test du pipeline GNSS utilise maintenant une barrière FIFO : le compteur `completed` est lu depuis un événement placé après les callbacks à vérifier, et non immédiatement après un signal émis à l'intérieur du callback. Ces tests vérifient les parties Java autonomes ; ils **ne remplacent pas** une compilation Android complète, un émulateur ou un essai GNSS/cartographique sur téléphone.
+Ce tableau et le paragraphe ci-dessus décrivent un état historique du LOT 8B, et non la candidate R2C.6. Pour l’état opérationnel courant, consulter le bloc d’état au début de ce README et le dossier MAJ16 (R2C.6). À la date du LOT 8B, les 38 suites JVM étaient compilées ensemble puis exécutées individuellement dans des processus séparés. Le test du pipeline GNSS utilise maintenant une barrière FIFO : le compteur `completed` est lu depuis un événement placé après les callbacks à vérifier, et non immédiatement après un signal émis à l'intérieur du callback. Ces tests vérifient les parties Java autonomes ; ils **ne remplacent pas** une compilation Android complète, un émulateur ou un essai GNSS/cartographique sur téléphone.
 
 ### Cartographie locale — lots 7A à 7G
 
@@ -71,7 +71,7 @@ Une première étape de durcissement est préparée dans `docs/LOT_8C_R1_JOURNAL
 - **Ce snapshot R1 n'a pas encore été compilé contre le SDK Android ni exécuté sur GitHub Actions.** Ne pas confondre ces résultats JVM avec une validation Android.
 - Le checkpoint GPX réel et la réparation du XML après crash ne sont pas encore implémentés : ils sont prévus dans le LOT 8C-R2. Les tâches persistantes seront traitées en R3.
 
-Ce relevé décrit l'état historique du lot R1. Il est dépassé par les lots R2A à R2C.2 ; pour l'état opérationnel, les livraisons, les résultats exacts et les tâches à venir, consulter le dossier de reprise MAJ15. La campagne réelle sur appareil/ADB y est toujours notée comme reportée, et non réalisée.
+Ce relevé décrit l'état historique du lot R1. Il est dépassé par les lots R2A à R2C.2 ; pour l'état opérationnel, les livraisons, les résultats exacts et les tâches à venir, consulter le dossier de reprise MAJ16. La campagne réelle sur appareil/ADB y est toujours notée comme reportée, et non réalisée.
 
 ### ⚠️ À valider avant diffusion
 
@@ -1474,7 +1474,7 @@ La lecture du registre et les contrôles locaux sont effectués sur un executor 
 
 Validation de la candidate : 51 suites JVM / 1 740 assertions / 0 échec ; audit Android statique 18 XML / 97 Java ; audit cartographique 116 fichiers ; tous les contrats async-open, checkpoint, récupération, publication SAF, retry, rétention et gestion réussis. L'utilisateur compile Android localement ; aucune compilation Android n'a été lancée durant la préparation.
 
-Voir `docs/LOT-8C-R2C5-GESTION-COPIES-RECUPEREES.md` et `docs/DOSSIER-REPRISE-ULTRA-EXHAUSTIF-2026-11-30-MAJ15.md`.
+Voir `docs/LOT-8C-R2C5-GESTION-COPIES-RECUPEREES.md` et le dossier historique MAJ15 ; l'état opérationnel actuel est désormais décrit dans MAJ16.
 
 ---
 
@@ -1487,8 +1487,27 @@ au sein des chaînes de gestion de récupération ont été corrigées dans
 `tools/verify_android_project.py` vérifie désormais les apostrophes AAPT2 et les
 séquences Unicode `\\uXXXX` avant le build.
 
-Les tests JVM restent à 51 suites / 1 740 assertions, sans échec. Les audits
-statiques passent. La compilation Gradle après ce correctif doit être confirmée
-par l'utilisateur ; elle n'a pas été lancée pendant la préparation.
+Les tests JVM du snapshot R2C.5-AAPT.1 étaient à 51 suites / 1 740 assertions. La compilation ultérieure de la version R2C.5-LINT.1 a été rapportée réussie par l'utilisateur dans GitHub (SHA/numéro du run non communiqués). Le correctif AAPT reste intégré au code courant.
 
 Détails : `docs/LOT-8C-R2C5-CORRECTIF-AAPT-APOSTROPHES-2026-11-25.md`.
+
+
+## Correctif R2C.5-LINT.1 — résolution du WrongConstant (30 novembre 2026)
+
+Le rapport GitHub Lint de R2C.5-AAPT.1 signalait un `WrongConstant` dans `RecoveryManagementActivity.java`. Le lot LINT.1 a supprimé l'appel redondant `TextView.setBreakStrategy(Layout.BREAK_STRATEGY_HIGH_QUALITY)` en conservant `setTextIsSelectable(true)` ; `TextView` utilise déjà cette stratégie par défaut. L'utilisateur a ensuite confirmé que la compilation et les contrôles GitHub passaient. Le SHA et le numéro du run ne sont pas disponibles dans cette conversation.
+
+Détails : `docs/LOT-8C-R2C5-CORRECTIF-LINT-WRONGCONSTANT-2026-11-30.md`.
+
+---
+
+# LOT 8C-R2C.6 — Vérification manuelle du contenu des copies récupérées (30 novembre 2026)
+
+R2C.6 ajoute un bouton **VÉRIFIER MAINTENANT** sur chaque copie inscrite au registre de conservation. L'action relit d'abord le registre et compare l'entrée courante à la carte affichée (`sameRecord()`), puis vérifie la copie privée par confinement canonique, longueur et SHA-256 recalculé en flux. Elle relit également le document SAF via `openInputStream()` et compare longueur + SHA-256 aux valeurs enregistrées à la publication.
+
+Les états local et SAF sont présentés séparément. La permission SAF lecture seule est distinguée d'une permission lecture/écriture complète : le contenu peut rester vérifiable en lecture seule, mais ce statut ne prétend pas que l'écriture reste autorisée. Une permission absente ou un fournisseur indisponible est explicite.
+
+**Le lot reste strictement non destructif :** aucun fichier, document SAF ou registre n'est écrit, créé, supprimé ou acquitté. Les divergences n'entraînent aucune réparation automatique. Les lectures sont exécutées sur un worker, avec calcul SHA-256 en mémoire constante et arrêt au premier octet excédentaire.
+
+Validation de préparation : **52 suites JVM / 1 780 assertions / 0 échec** ; 18 XML / 98 sources Java dans l'audit Android statique ; 117 fichiers dans l'audit cartographique ; contrats GPX/récupération et nouveau contrôle R2C.6 réussis. **La compilation Android et Android Lint de R2C.6 restent à effectuer par l'utilisateur via GitHub Actions.** Aucune tâche Gradle/Android n'a été lancée pendant la préparation.
+
+Détails : `docs/LOT-8C-R2C6-VERIFICATION-CONTENU-RECUPERE-2026-11-30.md` et `docs/DOSSIER-REPRISE-ULTRA-EXHAUSTIF-2026-11-30-MAJ16.md`.

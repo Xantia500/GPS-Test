@@ -70,8 +70,9 @@ def main() -> int:
             "les chargements simultanés sont coalescés")
     require("RecoveryRetentionPresentation.buildRows" in activity,
             "l'écran utilise le modèle de présentation testé")
-    require("SafRecoveryAccess" in activity and "hasReadWriteAccess" in activity,
-            "l'autorisation SAF persistante est présentée pour chaque destination")
+    require("SafRecoveryAccess" in activity and "checkReadWritePermission" in activity
+            and "PermissionState.READ_ONLY" in activity,
+            "permission SAF absente, lecture seule et lecture/écriture distinguées pour chaque destination")
 
     metadata = ("entry.displayName", "entry.recoveredName", "entry.sourceName",
                 "entry.publishedAtMs", "entry.recoveredLengthBytes", "entry.sha256",

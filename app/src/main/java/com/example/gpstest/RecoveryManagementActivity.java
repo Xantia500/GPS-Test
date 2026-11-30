@@ -16,11 +16,14 @@ import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
 
+import java.io.IOException;
 import java.text.DateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -35,6 +38,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class RecoveryManagementActivity extends AppCompatActivity {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final AtomicBoolean loading = new AtomicBoolean(false);
+    /** Ensemble manipulé uniquement sur le thread UI ; une seule vérification à la fois. */
+    private final Set<String> verifyingPublications = new HashSet<>();
     private final ExecutorService io = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "recovery-retention-screen");
         thread.setDaemon(true);
@@ -50,13 +55,15 @@ public final class RecoveryManagementActivity extends AppCompatActivity {
 
     private static final class DisplayRow {
         final RecoveryRetentionPresentation.Row row;
-        final boolean hasSafPermission;
+        final GpxRecoveryVerifier.PermissionState safPermissionState;
         final boolean isCurrentDestination;
 
-        DisplayRow(RecoveryRetentionPresentation.Row row, boolean permission,
+        DisplayRow(RecoveryRetentionPresentation.Row row,
+                   GpxRecoveryVerifier.PermissionState permissionState,
                    boolean currentDestination) {
             this.row = row;
-            hasSafPermission = permission;
+            safPermissionState = permissionState == null
+                    ? GpxRecoveryVerifier.PermissionState.CHECK_FAILED : permissionState;
             isCurrentDestination = currentDestination;
         }
     }
@@ -91,7 +98,7 @@ public final class RecoveryManagementActivity extends AppCompatActivity {
     }
 
     private void refreshRegistry() {
-        if (!loading.compareAndSet(false, true)) return;
+        if (!verifyingPublications.isEmpty() || !loading.compareAndSet(false, true)) return;
         progress.setVisibility(View.VISIBLE);
         btnRefresh.setEnabled(false);
         tvStatus.setText(R.string.retention_loading);
@@ -113,7 +120,8 @@ public final class RecoveryManagementActivity extends AppCompatActivity {
                 String activeTreeText = activeTree == null ? "" : activeTree.toString();
                 SafRecoveryAccess saf = new SafRecoveryAccess(app);
                 for (RecoveryRetentionPresentation.Row row : rows) {
-                    boolean permission = saf.hasReadWriteAccess(row.entry.treeUri);
+                    GpxRecoveryVerifier.PermissionState permission =
+                            saf.checkReadWritePermission(row.entry.treeUri);
                     boolean current = !activeTreeText.isEmpty()
                             && activeTreeText.equals(row.entry.treeUri);
                     displayRows.add(new DisplayRow(row, permission, current));
@@ -130,7 +138,7 @@ public final class RecoveryManagementActivity extends AppCompatActivity {
                 loading.set(false);
                 if (isFinishing() || isDestroyed()) return;
                 progress.setVisibility(View.GONE);
-                btnRefresh.setEnabled(true);
+                btnRefresh.setEnabled(verifyingPublications.isEmpty());
                 if (resultError != null || resultSummary == null) {
                     tvStatus.setText(getString(R.string.retention_registry_error, resultError));
                     tvSummary.setText(R.string.retention_no_summary_on_error);
@@ -147,9 +155,15 @@ public final class RecoveryManagementActivity extends AppCompatActivity {
                                List<DisplayRow> rows) {
         int localMissing = 0;
         int permissionMissing = 0;
+        int permissionReadOnly = 0;
+        int permissionCheckFailed = 0;
         for (DisplayRow item : rows) {
             if (!item.row.isLocalCopyConsistentByLength()) localMissing++;
-            if (!item.hasSafPermission) permissionMissing++;
+            if (item.safPermissionState == GpxRecoveryVerifier.PermissionState.MISSING) permissionMissing++;
+            else if (item.safPermissionState == GpxRecoveryVerifier.PermissionState.READ_ONLY)
+                permissionReadOnly++;
+            else if (item.safPermissionState == GpxRecoveryVerifier.PermissionState.CHECK_FAILED)
+                permissionCheckFailed++;
         }
 
         StringBuilder text = new StringBuilder();
@@ -167,6 +181,14 @@ public final class RecoveryManagementActivity extends AppCompatActivity {
         if (permissionMissing > 0) {
             text.append('\n').append(getString(R.string.retention_permission_attention,
                     permissionMissing));
+        }
+        if (permissionReadOnly > 0) {
+            text.append('\n').append(getString(R.string.retention_permission_read_only_attention,
+                    permissionReadOnly));
+        }
+        if (permissionCheckFailed > 0) {
+            text.append('\n').append(getString(R.string.retention_permission_check_attention,
+                    permissionCheckFailed));
         }
         tvSummary.setText(text.toString());
         tvStatus.setText(R.string.retention_registry_read_ok);
@@ -215,10 +237,12 @@ public final class RecoveryManagementActivity extends AppCompatActivity {
         addLine(card, localCopyText(row.localCopyState), 12,
                 row.isLocalCopyConsistentByLength() ? color(R.color.gps_green) : color(R.color.gps_amber),
                 true, false);
+        int permissionLabel = safPermissionLabel(display.safPermissionState);
+        boolean fullPermission = display.safPermissionState
+                == GpxRecoveryVerifier.PermissionState.GRANTED;
         addLine(card, getString(R.string.retention_saf_verification,
-                        getString(display.hasSafPermission ? R.string.retention_permission_present
-                                : R.string.retention_permission_missing)),
-                12, display.hasSafPermission ? color(R.color.gps_green) : color(R.color.gps_amber),
+                        getString(permissionLabel)),
+                12, fullPermission ? color(R.color.gps_green) : color(R.color.gps_amber),
                 false, false);
         addLine(card, getString(display.isCurrentDestination
                 ? R.string.retention_destination_current
@@ -232,7 +256,140 @@ public final class RecoveryManagementActivity extends AppCompatActivity {
                 10, color(R.color.gps_text_dim), false, true);
         addLine(card, getString(R.string.retention_publication_id, entry.publicationId),
                 9, color(R.color.gps_text_dim), false, true);
+
+        TextView verificationStatus = new TextView(this);
+        verificationStatus.setText(R.string.retention_verify_idle);
+        verificationStatus.setTextSize(11);
+        verificationStatus.setTextColor(color(R.color.gps_text_dim));
+        verificationStatus.setPadding(0, dp(6), 0, dp(4));
+        verificationStatus.setTextIsSelectable(true);
+        card.addView(verificationStatus, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        Button verifyButton = new Button(this);
+        verifyButton.setText(R.string.retention_verify_now);
+        verifyButton.setTextColor(color(R.color.gps_green));
+        verifyButton.setTextSize(11);
+        verifyButton.setMinHeight(dp(40));
+        verifyButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                color(R.color.gps_bg)));
+        verifyButton.setOnClickListener(view -> verifyEntry(entry, verifyButton, verificationStatus));
+        card.addView(verifyButton, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return card;
+    }
+
+    private void verifyEntry(RecoveryRetentionRegistry.Entry expected, Button button,
+                             TextView statusView) {
+        if (expected == null || !verifyingPublications.isEmpty()) return;
+        verifyingPublications.add(expected.publicationId);
+        button.setEnabled(false);
+        btnRefresh.setEnabled(false);
+        statusView.setText(R.string.retention_verify_running);
+        Context app = getApplicationContext();
+        try {
+            io.execute(() -> {
+                GpxRecoveryVerifier.Result verification = null;
+                boolean registryChanged = false;
+                String registryError = null;
+                try {
+                    RecoveryRetentionRegistry current = new RecoveryRetentionStore(app).read();
+                    RecoveryRetentionRegistry.Entry currentEntry =
+                            current.find(expected.publicationId);
+                    if (currentEntry == null || !currentEntry.sameRecord(expected)) {
+                        registryChanged = true;
+                    } else {
+                        verification = GpxRecoveryVerifier.verify(currentEntry,
+                                app.getExternalFilesDir(null), new SafRecoveryAccess(app));
+                    }
+                } catch (Exception failure) {
+                    registryError = failure.getClass().getSimpleName()
+                            + (failure.getMessage() == null ? "" : " : " + failure.getMessage());
+                }
+                final GpxRecoveryVerifier.Result finalVerification = verification;
+                final boolean finalRegistryChanged = registryChanged;
+                final String finalRegistryError = registryError;
+                main.post(() -> {
+                    verifyingPublications.remove(expected.publicationId);
+                    if (isFinishing() || isDestroyed()) return;
+                    button.setEnabled(true);
+                    btnRefresh.setEnabled(!loading.get() && verifyingPublications.isEmpty());
+                    statusView.setText(formatVerificationResult(finalVerification,
+                            finalRegistryChanged, finalRegistryError));
+                });
+            });
+        } catch (RuntimeException rejected) {
+            verifyingPublications.remove(expected.publicationId);
+            button.setEnabled(true);
+            btnRefresh.setEnabled(!loading.get() && verifyingPublications.isEmpty());
+            statusView.setText(R.string.retention_verify_start_failed);
+        }
+    }
+
+    private String formatVerificationResult(GpxRecoveryVerifier.Result result,
+                                            boolean registryChanged, String registryError) {
+        if (registryChanged) return getString(R.string.retention_verify_registry_changed);
+        if (registryError != null) {
+            return getString(R.string.retention_verify_registry_error, registryError);
+        }
+        if (result == null) return getString(R.string.retention_verify_no_result);
+        StringBuilder text = new StringBuilder(getString(result.isFullyVerified()
+                ? R.string.retention_verify_success : R.string.retention_verify_attention));
+        text.append('\n').append(getString(R.string.retention_verify_local_label,
+                localVerificationText(result.localStatus)));
+        if (!result.localSha256.isEmpty()
+                && result.localStatus == GpxRecoveryVerifier.LocalStatus.HASH_MISMATCH) {
+            text.append(getString(R.string.retention_verify_hash, result.localSha256));
+        }
+        text.append('\n').append(getString(R.string.retention_verify_saf_label,
+                safVerificationText(result.safStatus)));
+        if (!result.safSha256.isEmpty()
+                && result.safStatus == GpxRecoveryVerifier.SafStatus.HASH_MISMATCH) {
+            text.append(getString(R.string.retention_verify_hash, result.safSha256));
+        }
+        return text.toString();
+    }
+
+    private String localVerificationText(GpxRecoveryVerifier.LocalStatus status) {
+        switch (status) {
+            case VERIFIED: return getString(R.string.retention_verify_local_ok);
+            case DIRECTORY_UNAVAILABLE: return getString(R.string.retention_verify_local_directory);
+            case OUTSIDE_RECOVERY_DIRECTORY: return getString(R.string.retention_verify_local_outside);
+            case MISSING: return getString(R.string.retention_verify_local_missing);
+            case NOT_A_REGULAR_FILE: return getString(R.string.retention_verify_local_not_file);
+            case NOT_READABLE: return getString(R.string.retention_verify_local_not_readable);
+            case LENGTH_MISMATCH: return getString(R.string.retention_verify_local_length);
+            case HASH_MISMATCH: return getString(R.string.retention_verify_local_hash);
+            case CHANGED_DURING_READ: return getString(R.string.retention_verify_local_changed);
+            case READ_FAILED: return getString(R.string.retention_verify_local_read_failed);
+            case INVALID_ENTRY:
+            default: return getString(R.string.retention_verify_invalid_entry);
+        }
+    }
+
+    private String safVerificationText(GpxRecoveryVerifier.SafStatus status) {
+        switch (status) {
+            case VERIFIED: return getString(R.string.retention_verify_saf_ok);
+            case VERIFIED_READ_ONLY_PERMISSION:
+                return getString(R.string.retention_verify_saf_ok_read_only);
+            case NO_PERMISSION: return getString(R.string.retention_verify_saf_permission_missing);
+            case PERMISSION_CHECK_FAILED: return getString(R.string.retention_verify_saf_permission_error);
+            case LENGTH_MISMATCH: return getString(R.string.retention_verify_saf_length);
+            case HASH_MISMATCH: return getString(R.string.retention_verify_saf_hash);
+            case READ_FAILED: return getString(R.string.retention_verify_saf_read_failed);
+            case INVALID_ENTRY:
+            default: return getString(R.string.retention_verify_invalid_entry);
+        }
+    }
+
+    private int safPermissionLabel(GpxRecoveryVerifier.PermissionState state) {
+        if (state == GpxRecoveryVerifier.PermissionState.GRANTED)
+            return R.string.retention_permission_present;
+        if (state == GpxRecoveryVerifier.PermissionState.READ_ONLY)
+            return R.string.retention_permission_read_only;
+        if (state == GpxRecoveryVerifier.PermissionState.MISSING)
+            return R.string.retention_permission_missing;
+        return R.string.retention_permission_check_failed;
     }
 
     private String retentionDeadlineText(RecoveryRetentionPresentation.Row row) {

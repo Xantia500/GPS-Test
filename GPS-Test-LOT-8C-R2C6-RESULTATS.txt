@@ -1,0 +1,43 @@
+GPS-Test — LOT 8C-R2C.6 — Résultats de préparation
+Date : 30 novembre 2026
+Base : LOT 8C-R2C.5-AAPT.1 + LINT.1
+
+OBJECTIF
+- Ajouter une vérification manuelle et individuelle des copies GPX récupérées.
+- Recalculer le SHA-256 de la copie locale.
+- Relire le document SAF en lecture seule et comparer longueur + SHA-256.
+- Distinguer permission absente, permission SAF en lecture seule, erreur de permission, fournisseur indisponible, divergence de longueur et divergence de hash.
+
+CONTROLES EXECUTES
+- Tests JVM : 52 suites / 1 780 assertions / 0 échec.
+- verify_android_project.py : 18 XML / 98 sources Java ; OK.
+- verify_offline_map_architecture.py : 117 fichiers ; aucun moteur/provider raster ; OK.
+- verify_gpx_async_open.py : OK.
+- verify_gpx_checkpoint.py : OK.
+- verify_gpx_recovery.py : OK.
+- verify_gpx_recovery_publication.py : OK.
+- verify_gpx_recovery_retry.py : OK.
+- verify_gpx_recovery_retention.py : OK.
+- verify_gpx_recovery_management.py : OK.
+- verify_gpx_recovery_verification.py : OK.
+- python3 -m py_compile tools/*.py : OK.
+
+GARANTIES
+- Vérification hors thread UI.
+- Registre relu avant vérification ; entrée comparée avec sameRecord().
+- SHA-256 calculé en mémoire constante avec tampon 32 Kio.
+- Lecture SAF arrêtée au premier octet excédentaire (limite longueur attendue + 1).
+- Contrôles de chemin canonique et de métadonnées locales avant/après lecture.
+- Aucune écriture, création, suppression, mutation du registre ou purge.
+
+NON EXECUTE PAR L'ASSISTANT
+- Aucune tâche Gradle.
+- Aucun assembleDebug.
+- Aucun lintDebug.
+- Aucune compilation Android.
+- Aucun test sur appareil/ADB ni avec un vrai fournisseur SAF.
+
+VALIDATION UTILISATEUR
+- L'utilisateur a rapporté que la version précédente R2C.5-LINT.1 passait sous GitHub.
+- Le nouveau lot R2C.6 reste à compiler et à vérifier sous GitHub Actions.
+- SHA et numéro de run GitHub R2C.5-LINT.1 non communiqués ; ne pas les inventer.

@@ -13,7 +13,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Adaptateur Android SAF : recherche, création et flux d'un document récupéré. */
-public final class SafRecoveryAccess implements GpxRecoveryPublisher.SafAccess {
+public final class SafRecoveryAccess implements GpxRecoveryPublisher.SafAccess,
+        GpxRecoveryVerifier.SafAccess {
     /** Évite de parcourir sans borne un dossier SAF contenant une quantité anormale d'entrées. */
     private static final int MAX_SCANNED_CHILDREN = 20_000;
     private final Context context;
@@ -23,17 +24,33 @@ public final class SafRecoveryAccess implements GpxRecoveryPublisher.SafAccess {
     }
 
     @Override public boolean hasReadWriteAccess(String treeUri) {
-        if (context == null || treeUri == null) return false;
+        return checkReadWritePermission(treeUri) == GpxRecoveryVerifier.PermissionState.GRANTED;
+    }
+
+    /** État tri-valué : absence de permission et échec de consultation restent distincts. */
+    @Override public GpxRecoveryVerifier.PermissionState checkReadWritePermission(String treeUri) {
+        if (context == null || treeUri == null || !treeUri.startsWith("content://"))
+            return GpxRecoveryVerifier.PermissionState.CHECK_FAILED;
         final Uri expected;
         try { expected = Uri.parse(treeUri); }
-        catch (Exception invalid) { return false; }
+        catch (Exception invalid) { return GpxRecoveryVerifier.PermissionState.CHECK_FAILED; }
         try {
-            for (UriPermission permission : context.getContentResolver().getPersistedUriPermissions()) {
-                if (expected.equals(permission.getUri()) && permission.isReadPermission()
-                        && permission.isWritePermission()) return true;
+            List<UriPermission> permissions = context.getContentResolver()
+                    .getPersistedUriPermissions();
+            if (permissions == null) return GpxRecoveryVerifier.PermissionState.CHECK_FAILED;
+            boolean readOnly = false;
+            for (UriPermission permission : permissions) {
+                if (permission == null || !expected.equals(permission.getUri())
+                        || !permission.isReadPermission()) continue;
+                if (permission.isWritePermission())
+                    return GpxRecoveryVerifier.PermissionState.GRANTED;
+                readOnly = true;
             }
-        } catch (Exception ignored) { }
-        return false;
+            return readOnly ? GpxRecoveryVerifier.PermissionState.READ_ONLY
+                    : GpxRecoveryVerifier.PermissionState.MISSING;
+        } catch (Exception unavailable) {
+            return GpxRecoveryVerifier.PermissionState.CHECK_FAILED;
+        }
     }
 
     @Override public List<GpxRecoveryPublisher.Document> findByDisplayName(
