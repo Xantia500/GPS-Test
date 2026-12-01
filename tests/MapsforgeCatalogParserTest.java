@@ -38,6 +38,15 @@ public final class MapsforgeCatalogParserTest {
         List<MapsforgeCatalogParser.Entry> dotdot = MapsforgeCatalogParser.parse(
                 "<html><table><tr><td><a href=\"unsafe..name.map\">unsafe..name.map</a></td></tr></table></html>", "europe/");
         check("nom de fichier contenant '..' ignoré par le parseur catalogue", dotdot.isEmpty());
+        check("l'identifiant persistant se recalcule depuis le chemin du catalogue",
+                belgium != null && belgium.regionId().equals(
+                        MapsforgeCatalogParser.regionIdForRelativePath(belgium.relativePath)));
+        check("le recalcul d'identifiant refuse traversal et chemins absolus",
+                MapsforgeCatalogParser.regionIdForRelativePath("../secret.map").isEmpty()
+                        && MapsforgeCatalogParser.regionIdForRelativePath("/world.map").isEmpty());
+        check("le recalcul d'identifiant refuse chemins encodés ou extension inconnue",
+                MapsforgeCatalogParser.regionIdForRelativePath("europe/%2e%2e/world.map").isEmpty()
+                        && MapsforgeCatalogParser.regionIdForRelativePath("europe/world.gpx").isEmpty());
 
         String oldStyle = "<html><pre><a href=\"world/\">world/</a><a href=\"small.map\">small.map</a></pre></html>";
         List<MapsforgeCatalogParser.Entry> old = MapsforgeCatalogParser.parse(oldStyle, "");

@@ -1,0 +1,38 @@
+GPS-TEST — LOT 8C-R4.18 + R4.19 / intégration R4.20 — MAJ31
+Date : 2026-12-01
+
+BASE
+- Projet R4.17 / MAJ30 fourni dans l'espace de travail.
+- Compilation Android R4.17 confirmée OK par l'utilisateur.
+- Aucun dépôt distant GitHub modifié par l'assistant.
+
+RESULTATS LOCAUX
+- bash tools/run_jvm_tests.sh : 64 suites / 2 001 assertions / 0 échec.
+- python3 -m py_compile tools/*.py : OK.
+- 26 scripts tools/verify_*.py exécutés individuellement : 26 OK / 0 échec.
+- verify_gpx_durability_security.py : 19 contrôles OK.
+- verify_android_project.py : 23 XML / 103 sources Java : OK.
+- verify_offline_map_architecture.py : 127 fichiers Android : OK.
+- verify_ui_accessibility.py : 112 contrôles : OK.
+- verify_backup_policy.py : 19 contrôles : OK.
+- Workflow YAML : analyse YAML séparée réussie (jobs android et gpx-xsd détectés).
+
+CHANGEMENTS PRINCIPAUX
+- TrackCleaner : SHA-256 source, temporaire caché, FD.sync, validation XML, Os.rename same-directory.
+- GpxRecovery : limite profondeur 64 et attributs 128.
+- TrackingService : worker gpx-clean distinct du worker gpx-meta.
+- FileProvider : allow-list des GPX/CSV directs, ClipData multi-URI, suppression files-path interne.
+- Mapsforge : vérification du chemin relatif, regionId et nom/path du staging.
+- GitHub Actions : actions tierces épinglées sur des commits complets.
+
+NON EXECUTE
+- Aucun Gradle, assembleDebug, lintDebug, émulateur, ADB ou téléphone.
+- Aucun fournisseur SAF réel, téléchargement de carte sur appareil, test force-stop ou panne électrique.
+
+A FAIRE VIA GITHUB ACTIONS
+- JVM regression tests
+- Assemble debug APK
+- Run Android Lint
+- GPX XSD validation
+
+Note : une CI verte ne remplace pas la campagne d'essais réels décrite dans le dossier MAJ31.

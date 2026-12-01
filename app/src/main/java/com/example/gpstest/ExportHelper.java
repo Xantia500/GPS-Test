@@ -130,6 +130,7 @@ public final class ExportHelper {
      */
     public static Uri uriFor(Context ctx, File f) {
         try {
+            if (ctx == null || !ExportFilePolicy.isAllowed(dataDir(ctx), f)) return null;
             return FileProvider.getUriForFile(
                     ctx, ctx.getPackageName() + AUTHORITY_SUFFIX, f);
         } catch (Exception e) {
@@ -168,9 +169,14 @@ public final class ExportHelper {
         send.setType("*/*");
         send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         if (subject != null) send.putExtra(Intent.EXTRA_SUBJECT, subject);
-        // ClipData : indispensable pour que le droit de lecture soit
-        // effectivement transmis sur toutes les versions d'Android.
-        send.setClipData(ClipData.newRawUri("trace", uris.get(0)));
+        // ClipData : transmettre explicitement chaque URI, notamment pour
+        // ACTION_SEND_MULTIPLE et les destinataires qui lisent les grants
+        // depuis ClipData plutôt que depuis EXTRA_STREAM.
+        ClipData clip = ClipData.newRawUri("fichier 1", uris.get(0));
+        for (int i = 1; i < uris.size(); i++) {
+            clip.addItem(new ClipData.Item(uris.get(i)));
+        }
+        send.setClipData(clip);
 
         try {
             ctx.startActivity(Intent.createChooser(send,

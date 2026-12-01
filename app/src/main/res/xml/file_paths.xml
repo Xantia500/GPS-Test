@@ -26,8 +26,7 @@
     <external-files-path
         name="traces"
         path="." />
-    <!-- getFilesDir() : au cas où l'on écrirait un jour en interne -->
-    <files-path
-        name="interne"
-        path="." />
+    <!-- Le code n'émet une URI que pour un GPX/CSV régulier directement
+         situé dans le dossier d'export. Le stockage interne privé n'est pas
+         exposé par ce provider. -->
 </paths>

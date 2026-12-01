@@ -44,41 +44,58 @@ public final class MapsforgeCatalogParser {
         }
 
         public String regionId() {
-            if (directory) return "";
-            String path = relativePath.endsWith(".map")
-                    ? relativePath.substring(0, relativePath.length() - 4) : relativePath;
-            String slug = path.toLowerCase(Locale.ROOT).replace('/', '-').replace('_', '-');
-            slug = slug.replaceAll("[^a-z0-9.-]", "-").replaceAll("-+", "-");
-            slug = slug.replaceAll("^[.-]+|[.-]+$", "");
-            // Le slug seul n'est pas injectif : les séparateurs de dossiers,
-            // tirets et underscores peuvent produire le même texte. On ajoute
-            // donc toujours un suffixe SHA-256 de 64 bits, même pour les noms
-            // courts, afin de ne pas écraser deux régions distinctes.
-            String readable = slug.isEmpty() ? "map" : slug;
-            if (readable.length() > 42) readable = readable.substring(0, 42);
-            return readable + "-" + shortPathHash(path);
+            return directory ? "" : regionIdForRelativePath(relativePath);
         }
 
         public String directoryPath(String currentDirectory) {
             return join(currentDirectory, name + "/");
         }
 
-        private static String shortPathHash(String value) {
-            try {
-                byte[] bytes = MessageDigest.getInstance("SHA-256")
-                        .digest(value.getBytes(StandardCharsets.UTF_8));
-                StringBuilder hex = new StringBuilder(16);
-                for (int i = 0; i < 8; i++) {
-                    hex.append(String.format(Locale.ROOT, "%02x", bytes[i] & 0xff));
-                }
-                return hex.toString();
-            } catch (NoSuchAlgorithmException impossible) {
-                throw new IllegalStateException("SHA-256 indisponible", impossible);
-            }
-        }
     }
 
     private MapsforgeCatalogParser() { }
+
+    /**
+     * Recalcule l'identifiant stable d'une carte à partir du chemin de catalogue
+     * mémorisé par le worker. Le chemin doit respecter les mêmes règles que le
+     * parseur ; une préférence persistante altérée ne peut pas fabriquer un id.
+     */
+    public static String regionIdForRelativePath(String relativePath) {
+        if (relativePath == null || relativePath.isEmpty() || relativePath.length() > 1024
+                || relativePath.startsWith("/") || relativePath.contains("\\")
+                || relativePath.contains("..") || relativePath.contains(":")
+                || relativePath.contains("?") || relativePath.contains("#")
+                || relativePath.contains("%") || relativePath.contains("//")
+                || !relativePath.toLowerCase(Locale.ROOT).endsWith(".map")) return "";
+        String[] parts = relativePath.split("/", -1);
+        for (String part : parts) {
+            if (!SAFE_NAME.matcher(part).matches()) return "";
+        }
+        // Garder le même calcul historique : le suffixe exact ".map" est
+        // retiré, tandis qu'une variante en majuscules reste dans le slug/hash.
+        String path = relativePath.endsWith(".map")
+                ? relativePath.substring(0, relativePath.length() - 4) : relativePath;
+        String slug = path.toLowerCase(Locale.ROOT).replace('/', '-').replace('_', '-');
+        slug = slug.replaceAll("[^a-z0-9.-]", "-").replaceAll("-+", "-");
+        slug = slug.replaceAll("^[.-]+|[.-]+$", "");
+        String readable = slug.isEmpty() ? "map" : slug;
+        if (readable.length() > 42) readable = readable.substring(0, 42);
+        return readable + "-" + shortPathHash(path);
+    }
+
+    private static String shortPathHash(String value) {
+        try {
+            byte[] bytes = MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(16);
+            for (int i = 0; i < 8; i++) {
+                hex.append(String.format(Locale.ROOT, "%02x", bytes[i] & 0xff));
+            }
+            return hex.toString();
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 indisponible", impossible);
+        }
+    }
 
     /**
      * Analyse une réponse Apache autoindex. N'accepte que des liens relatifs

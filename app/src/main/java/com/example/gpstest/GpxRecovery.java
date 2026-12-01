@@ -171,7 +171,7 @@ public final class GpxRecovery {
     }
 
     /** Secure well-formed XML check; DOCTYPE and external entities are rejected. */
-    private static boolean isCompleteGpx(File file) {
+    static boolean isCompleteGpx(File file) {
         try (InputStream in = new BufferedInputStream(new FileInputStream(file), BUFFER)) {
             SAXParserFactory factory = SAXParserFactory.newInstance();
             factory.setNamespaceAware(true); factory.setValidating(false);
@@ -194,12 +194,20 @@ public final class GpxRecovery {
     }
 
     private static final class RootHandler extends DefaultHandler {
+        private static final int MAX_XML_DEPTH = GpxParser.MAX_XML_DEPTH;
+        private static final int MAX_ATTRIBUTES_PER_ELEMENT = 128;
         boolean valid; boolean rootSeen; boolean sawTrack; boolean sawTrackSegment;
         String expectedNamespace = "";
         final Deque<String> elements = new ArrayDeque<>();
 
         @Override public void startElement(String uri, String local, String qName, Attributes attrs)
                 throws SAXException {
+            if (elements.size() >= MAX_XML_DEPTH) {
+                throw new SAXException("Profondeur XML maximale dépassée");
+            }
+            if (attrs != null && attrs.getLength() > MAX_ATTRIBUTES_PER_ELEMENT) {
+                throw new SAXException("Trop d'attributs XML sur un élément");
+            }
             String namespace = uri == null ? "" : uri;
             if (!rootSeen) {
                 rootSeen=true;
@@ -217,7 +225,8 @@ public final class GpxRecovery {
         }
 
         @Override public void endElement(String uri, String local, String qName) throws SAXException {
-            if (!elements.isEmpty()) elements.pop();
+            if (elements.isEmpty()) throw new SAXException("Structure XML incohérente");
+            elements.pop();
         }
 
         @Override public void endDocument() throws SAXException {

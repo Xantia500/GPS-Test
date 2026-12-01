@@ -12,7 +12,6 @@ import android.widget.ScrollView;
 import android.view.View;
 
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.content.FileProvider;
 
 import java.io.File;
 import java.text.SimpleDateFormat;
@@ -548,11 +547,16 @@ public class ExpertActivity extends AppCompatActivity {
 
     private void shareCsv(File file) {
         try {
-            android.net.Uri uri = FileProvider.getUriForFile(
-                    this, getPackageName() + ".files", file);
+            android.net.Uri uri = ExportHelper.uriFor(this, file);
+            if (uri == null) {
+                Toast.makeText(this, "Partage refusé : le CSV est hors du dossier d'export autorisé.",
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
             Intent send = new Intent(Intent.ACTION_SEND);
             send.setType("text/csv");
             send.putExtra(Intent.EXTRA_STREAM, uri);
+            send.setClipData(android.content.ClipData.newRawUri("journal GNSS CSV", uri));
             send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             startActivity(Intent.createChooser(send, "Partager le journal GNSS CSV"));
         } catch (Exception error) {

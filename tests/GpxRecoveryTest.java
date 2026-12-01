@@ -18,6 +18,7 @@ public final class GpxRecoveryTest {
         rejectsAMidPointPrefixWithoutChangingTheSource();
         rejectsCheckpointCutInsideUtf8Sequence();
         rejectsDocumentsWithoutTrackSegmentsAndCleansTemporaryFiles();
+        rejectsExcessiveXmlDepthAndAttributeCounts();
         detectsSameLengthSourceMutationWithPrefixDigest();
         concurrentRecoveryCallsPublishOnlyOneCopy();
         reusesAnIdenticalRecoveredCopyAndNeverOverwritesAConflict();
@@ -164,6 +165,42 @@ public final class GpxRecoveryTest {
         check(countSuffix(dir, "_RECUPEREE.gpx") == 0,
                 "aucune copie de récupération vide n'est publiée");
         cleanup(dir);
+    }
+
+    private static void rejectsExcessiveXmlDepthAndAttributeCounts() throws Exception {
+        File depthDir = Files.createTempDirectory("gpstest-recovery-depth-").toFile();
+        StringBuilder deep = new StringBuilder(validPrefix(GpxWriter.Version.V11));
+        for (int i = 0; i < GpxParser.MAX_XML_DEPTH + 1; i++) deep.append("<x>");
+        for (int i = 0; i < GpxParser.MAX_XML_DEPTH + 1; i++) deep.append("</x>");
+        deep.append(GpxWriter.footer());
+        byte[] depthBytes = bytes(deep.toString());
+        File depthSource = write(depthDir, "deep.gpx", depthBytes);
+        GpxRecovery.Result depthResult = GpxRecovery.recover(
+                depthDir, "deep.gpx", depthBytes.length);
+        check(depthResult.status == GpxRecovery.Status.INVALID_PREFIX,
+                "la récupération refuse un document dépassant la profondeur XML maximale");
+        check(Arrays.equals(depthBytes, Files.readAllBytes(depthSource.toPath())),
+                "un document trop profond laisse la source inchangée");
+        check(countSuffix(depthDir, "_RECUPEREE.gpx") == 0,
+                "aucune copie n'est publiée pour un document trop profond");
+        cleanup(depthDir);
+
+        File attributesDir = Files.createTempDirectory("gpstest-recovery-attributes-").toFile();
+        StringBuilder attributes = new StringBuilder(validPrefix(GpxWriter.Version.V11));
+        attributes.append("<x");
+        for (int i = 0; i < 129; i++) attributes.append(" a").append(i).append("=\"v\"");
+        attributes.append("/>").append(GpxWriter.footer());
+        byte[] attributeBytes = bytes(attributes.toString());
+        File attributeSource = write(attributesDir, "attributes.gpx", attributeBytes);
+        GpxRecovery.Result attributeResult = GpxRecovery.recover(
+                attributesDir, "attributes.gpx", attributeBytes.length);
+        check(attributeResult.status == GpxRecovery.Status.INVALID_PREFIX,
+                "la récupération refuse un élément dépassant 128 attributs");
+        check(Arrays.equals(attributeBytes, Files.readAllBytes(attributeSource.toPath())),
+                "un document trop riche en attributs laisse la source inchangée");
+        check(countSuffix(attributesDir, "_RECUPEREE.gpx") == 0,
+                "aucune copie n'est publiée pour un élément trop riche en attributs");
+        cleanup(attributesDir);
     }
 
     private static void detectsSameLengthSourceMutationWithPrefixDigest() throws Exception {

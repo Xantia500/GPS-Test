@@ -7,6 +7,10 @@ import java.io.FileInputStream;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.io.StringWriter;
+import java.io.BufferedInputStream;
+import java.io.InputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -47,6 +51,7 @@ public final class TrackCleaner {
 
     /** Suffixe du fichier nettoyé. */
     public static final String SUFFIX = "_nettoye";
+    private static final long MAX_INPUT_BYTES = 24L * 1024L * 1024L;
 
     public static final class Outcome {
         public final boolean success;
@@ -80,11 +85,18 @@ public final class TrackCleaner {
             return new Outcome(false, null, "Fichier introuvable", null);
         }
 
-        final long maxInputBytes = 24L * 1024L * 1024L;
+        final long maxInputBytes = MAX_INPUT_BYTES;
         final long sourceLengthAtStart = gpxFile.length();
         final long sourceModifiedAtStart = gpxFile.lastModified();
         if (sourceLengthAtStart > maxInputBytes) {
             return new Outcome(false, null, "Fichier trop volumineux pour le nettoyage (24 Mio max)", null);
+        }
+        final byte[] sourceDigestAtStart;
+        try {
+            sourceDigestAtStart = sha256(gpxFile);
+        } catch (Exception error) {
+            return new Outcome(false, null, "Empreinte de la source impossible : "
+                    + error.getClass().getSimpleName(), null);
         }
         GpxParser.Result parsed;
         GpxPreservation.Document preserved;
@@ -116,10 +128,10 @@ public final class TrackCleaner {
             return new Outcome(false, null, "Préservation GPX impossible : "
                     + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()), null);
         }
-        if (gpxFile.length() != sourceLengthAtStart
-                || gpxFile.lastModified() != sourceModifiedAtStart) {
+        if (!sourceUnchanged(gpxFile, sourceLengthAtStart, sourceModifiedAtStart,
+                sourceDigestAtStart)) {
             return new Outcome(false, null,
-                    "Le fichier source a changé pendant sa lecture ; original conservé", null);
+                    "Le contenu source a changé pendant sa lecture ; original conservé", null);
         }
         if (preserved.points.size() != parsed.points.size()) {
             return new Outcome(false, null,
@@ -189,51 +201,71 @@ public final class TrackCleaner {
                     "Version GPX déclarée et espace de noms incompatibles ; original conservé", report);
         }
 
-        File dest;
+        SiblingReservation reservation;
         try {
-            dest = reserveSiblingFile(gpxFile);
+            reservation = reserveSiblingFile(gpxFile);
         } catch (Exception e) {
             return new Outcome(false, null,
                     "Impossible de réserver un nom de fichier nettoyé : "
                             + e.getClass().getSimpleName(), report);
         }
-        // Ne pas recopier le nom de la première trace sur toutes les autres.
-        // En l'absence de nom source, on n'en fabrique pas implicitement.
-        String outputName = trackName;
-        try (FileOutputStream output = new FileOutputStream(dest, false);
-             Writer writer = new OutputStreamWriter(output, java.nio.charset.StandardCharsets.UTF_8)) {
-            // Sérialisation point par point : ne pas fabriquer une deuxième
-            // chaîne géante (StringBuilder + String) pour les longues traces.
-            serializePreserving(writer, out, sourceVersion, outputName, preserved);
-            writer.flush();
-            // Le nettoyage est un fichier distinct : on synchronise à sa
-            // fermeture pour ne pas annoncer un fichier terminé encore vide
-            // en cas de perte brutale du processus juste après le retour.
-            output.getFD().sync();
+
+        File temp = null;
+        try {
+            // Le temporaire est créé dans le même dossier que la destination :
+            // le renommage final reste sur le même système de fichiers.
+            temp = File.createTempFile(".gpstest-clean-", ".part", reservation.destination.getParentFile());
+            String outputName = trackName;
+            try (FileOutputStream output = new FileOutputStream(temp, false);
+                 Writer writer = new OutputStreamWriter(output,
+                         java.nio.charset.StandardCharsets.UTF_8)) {
+                serializePreserving(writer, out, sourceVersion, outputName, preserved);
+                writer.flush();
+                output.getFD().sync();
+            }
+
+            // Ne publier un nom GPX visible qu'après fermeture, sync et
+            // validation SAX sécurisée du document complet.
+            if (!GpxRecovery.isCompleteGpx(temp)) {
+                return new Outcome(false, null,
+                        "Le GPX nettoyé n'est pas un document complet ; original conservé", report);
+            }
+            if (!sourceUnchanged(gpxFile, sourceLengthAtStart, sourceModifiedAtStart,
+                    sourceDigestAtStart)) {
+                return new Outcome(false, null,
+                        "Le fichier source a changé avant publication ; original conservé", report);
+            }
+            if (reservation.destination.exists()) {
+                return new Outcome(false, null,
+                        "La destination du GPX nettoyé est déjà occupée ; original conservé", report);
+            }
+            // android.system.Os.rename est un rename POSIX sur le même FS ;
+            // contrairement à File.renameTo, il exprime clairement la primitive
+            // utilisée pour publier le fichier complet en une seule opération.
+            android.system.Os.rename(temp.getAbsolutePath(),
+                    reservation.destination.getAbsolutePath());
+            temp = null;
+            return new Outcome(true, reservation.destination, report.describe(), report);
         } catch (OutOfMemoryError oom) {
-            // Un fichier partiel ne doit jamais ressembler à une trace terminée.
-            try { if (dest.exists()) dest.delete(); }
-            catch (Exception ignored) { }
             return new Outcome(false, null,
                     "Mémoire insuffisante pendant l'écriture ; l'original est intact", report);
         } catch (Exception e) {
-            // Ne jamais laisser un fichier nettoyé partiel ressemblant à un
-            // GPX complet. L'original reste intact et constitue le secours.
-            try { if (dest.exists()) dest.delete(); }
-            catch (Exception ignored) { }
-            return new Outcome(false, null, "Écriture impossible : "
+            return new Outcome(false, null, "Écriture/publication impossible : "
                     + e.getClass().getSimpleName(), report);
+        } finally {
+            if (temp != null && temp.exists()) {
+                try { temp.delete(); } catch (RuntimeException ignored) { }
+            }
+            reservation.release();
         }
-
-        return new Outcome(true, dest, report.describe(), report);
     }
 
     /**
-     * Réserve atomiquement un nom libre. Évite qu'une seconde opération
-     * simultanée tronque un fichier nettoyé créé entre exists() et open().
+     * Réserve un nom libre avec un marqueur caché. Un arrêt brutal peut laisser
+     * un .reserve, mais jamais un GPX définitif vide ou partiel.
      */
-    private static File reserveSiblingFile(File source) throws java.io.IOException {
-        File parent = source.getAbsoluteFile().getParentFile();
+    private static SiblingReservation reserveSiblingFile(File source) throws java.io.IOException {
+        File parent = source.getCanonicalFile().getParentFile();
         String name = source.getName();
         int dot = name.lastIndexOf('.');
         String base = (dot > 0) ? name.substring(0, dot) : name;
@@ -241,11 +273,61 @@ public final class TrackCleaner {
         for (int i = 1; i < 1000; i++) {
             String suffix = i == 1 ? SUFFIX : SUFFIX + "-" + i;
             File candidate = new File(parent, base + suffix + ext);
-            if (candidate.createNewFile()) return candidate;
+            File marker = new File(parent, "." + candidate.getName() + ".reserve");
+            if (candidate.exists()) continue;
+            if (marker.createNewFile()) {
+                if (candidate.exists()) {
+                    marker.delete();
+                    continue;
+                }
+                return new SiblingReservation(candidate, marker);
+            }
         }
-        File candidate = new File(parent, base + SUFFIX + "-" + System.nanoTime() + ext);
-        if (candidate.createNewFile()) return candidate;
         throw new java.io.IOException("Aucun nom de fichier libre");
+    }
+
+    private static final class SiblingReservation {
+        final File destination;
+        final File marker;
+        SiblingReservation(File destination, File marker) {
+            this.destination = destination;
+            this.marker = marker;
+        }
+        void release() {
+            try { if (marker.exists()) marker.delete(); }
+            catch (RuntimeException ignored) { }
+        }
+    }
+
+    private static boolean sourceUnchanged(File source, long length, long modified,
+                                           byte[] expectedDigest) {
+        try {
+            return source.isFile() && source.length() == length
+                    && source.lastModified() == modified
+                    && MessageDigest.isEqual(expectedDigest, sha256(source));
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static byte[] sha256(File file) throws java.io.IOException {
+        if (file == null || !file.isFile() || file.length() > MAX_INPUT_BYTES) {
+            throw new java.io.IOException("Source absente ou supérieure à 24 Mio");
+        }
+        final MessageDigest digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new java.io.IOException("SHA-256 indisponible", impossible);
+        }
+        byte[] buffer = new byte[32 * 1024];
+        try (InputStream input = new BufferedInputStream(new java.io.FileInputStream(file), buffer.length)) {
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                if (count > 0) digest.update(buffer, 0, count);
+            }
+        }
+        return digest.digest();
     }
 
     /** `Trace_x.GPX` → `Trace_x_nettoye.GPX`, dans le même répertoire. */

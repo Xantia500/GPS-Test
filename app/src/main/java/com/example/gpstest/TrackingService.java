@@ -601,6 +601,10 @@ public class TrackingService extends Service {
     private Handler ioFile;
     private android.os.HandlerThread ioMetaThread;
     private Handler ioMeta;
+    // Le nettoyage peut être lourd (double parsing SAX + post-traitement + réécriture).
+    // Il ne doit pas retarder les snapshots/checkpoints courts de ioMeta.
+    private android.os.HandlerThread ioCleanThread;
+    private Handler ioClean;
     private volatile boolean ioShutdownRequested = false;
     private boolean runtimeInfrastructureInitialized = false;
     private boolean runtimeInfrastructureFailed = false;
@@ -678,7 +682,14 @@ public class TrackingService extends Service {
             ioMetaThread.start();
             ioMeta = new Handler(ioMetaThread.getLooper());
 
-            // Publication SAF dans son propre worker pour ne pas bloquer les deux autres.
+            // Nettoyage GPX sur un worker dédié : ne pas bloquer le journal
+            // de session ni la progression des checkpoints durables.
+            ioCleanThread = new android.os.HandlerThread("gpx-clean",
+                    android.os.Process.THREAD_PRIORITY_BACKGROUND);
+            ioCleanThread.start();
+            ioClean = new Handler(ioCleanThread.getLooper());
+
+            // Publication SAF dans son propre worker pour ne pas bloquer les autres.
             ioPublishThread = new android.os.HandlerThread("gpx-publish",
                     android.os.Process.THREAD_PRIORITY_BACKGROUND);
             ioPublishThread.start();
@@ -2556,9 +2567,11 @@ public class TrackingService extends Service {
         final android.os.HandlerThread fileThread = ioThread;
         final android.os.HandlerThread metaThread = ioMetaThread;
         final android.os.HandlerThread publishThread = ioPublishThread;
+        final android.os.HandlerThread cleanThread = ioCleanThread;
         final Handler fileHandler = ioFile;
         final Handler metaHandler = ioMeta;
         final Handler publishHandler = ioPublish;
+        final Handler cleanHandler = ioClean;
 
         // La barrière est ajoutée APRÈS toutes les écritures GPX déjà en file.
         // Elle ferme d'abord le worker fichier, puis ajoute l'arrêt du worker
@@ -2574,6 +2587,7 @@ public class TrackingService extends Service {
             if (!stopRequested) persistSessionTo(metaHandler);
             postQuitSafely(metaHandler, metaThread);
             quitThreadSafely(fileThread);
+            postQuitSafely(cleanHandler, cleanThread);
             postQuitSafely(publishHandler, publishThread);
         };
         if (fileThread != null) {
@@ -2589,11 +2603,13 @@ public class TrackingService extends Service {
                 if (!stopRequested) persistSessionTo(metaHandler);
                 postQuitSafely(metaHandler, metaThread);
                 quitThreadSafely(fileThread);
+                postQuitSafely(cleanHandler, cleanThread);
                 postQuitSafely(publishHandler, publishThread);
             }
         } else {
             if (!stopRequested) persistSessionTo(metaHandler);
             postQuitSafely(metaHandler, metaThread);
+            postQuitSafely(cleanHandler, cleanThread);
             postQuitSafely(publishHandler, publishThread);
         }
 
@@ -2603,8 +2619,10 @@ public class TrackingService extends Service {
         ioFile = null;
         ioMeta = null;
         ioPublish = null;
+        ioClean = null;
         ioThread = null;
         ioMetaThread = null;
+        ioCleanThread = null;
         ioPublishThread = null;
     }
 
@@ -2661,8 +2679,8 @@ public class TrackingService extends Service {
         // a arrêté immédiatement) est déjà placée dans ioFile. Cette barrière
         // l'attend avant de lire le fichier, sans bloquer le thread principal.
         final Handler fileHandler = ioFile;
-        final Handler metaHandler = ioMeta;
-        if (fileHandler == null || metaHandler == null) return;
+        final Handler cleanHandler = ioClean;
+        if (fileHandler == null || cleanHandler == null) return;
 
         final double tolerance = Prefs.readPpTolerance(this);
         final double maxSpeed = TrackPostProcess.maxSpeedFor(trackMode);
@@ -2680,7 +2698,7 @@ public class TrackingService extends Service {
                 });
                 return;
             }
-            boolean cleanupQueued = metaHandler.post(() -> {
+            boolean cleanupQueued = cleanHandler.post(() -> {
                 TrackCleaner.Outcome outcome;
                 try {
                     outcome = TrackCleaner.clean(src, tolerance, maxSpeed, versionAtStop, null);

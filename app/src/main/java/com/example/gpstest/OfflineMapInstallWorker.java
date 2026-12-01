@@ -36,11 +36,21 @@ public final class OfflineMapInstallWorker extends Worker {
         String region = prefs.getString(OfflineMapDownloadContract.KEY_REGION, "");
         String name = prefs.getString(OfflineMapDownloadContract.KEY_NAME, "Carte");
         String sourceVersion = prefs.getString(OfflineMapDownloadContract.KEY_VERSION, "");
+        String relativePath = prefs.getString(OfflineMapDownloadContract.KEY_PATH, "");
         if (region == null || region.isEmpty()) {
             return finishFailure(context, prefs, manager, id, "Identifiant de région absent");
         }
-
         try {
+            // Les préférences sont persistantes et peuvent être anciennes ou
+            // incohérentes après restauration. Recalculer l'identité depuis le
+            // chemin catalogué avant de faire confiance au couple ID/fichier.
+            MapsforgeCatalogClient.downloadUrl(relativePath);
+            if (!region.equals(MapsforgeCatalogParser.regionIdForRelativePath(relativePath))) {
+                return finishFailure(context, prefs, manager, id,
+                        "Chemin du catalogue incohérent avec l'identifiant de région");
+            }
+
+
             DownloadManager.Query query = new DownloadManager.Query().setFilterById(id);
             try (Cursor cursor = manager.query(query)) {
                 if (cursor == null || !cursor.moveToFirst()) {
@@ -72,10 +82,18 @@ public final class OfflineMapInstallWorker extends Worker {
                     return finishFailure(context, prefs, manager, id,
                             "Le gestionnaire Android n'a pas fourni un fichier local");
                 }
-                File staged = new File(localUri.getPath()).getCanonicalFile();
+                String localPath = localUri.getPath();
+                if (localPath == null || localPath.trim().isEmpty()) {
+                    return finishFailure(context, prefs, manager, id,
+                            "Chemin du téléchargement local absent");
+                }
+                File staged = new File(localPath).getCanonicalFile();
                 File stagingRoot = context.getExternalFilesDir(
                         OfflineMapDownloadContract.STAGING_DIR);
-                if (stagingRoot == null || !staged.getParentFile().equals(stagingRoot.getCanonicalFile())) {
+                File canonicalStagingRoot = stagingRoot == null ? null : stagingRoot.getCanonicalFile();
+                if (canonicalStagingRoot == null || staged.getParentFile() == null
+                        || !staged.getParentFile().equals(canonicalStagingRoot)
+                        || !(region + ".map").equals(staged.getName())) {
                     return finishFailure(context, prefs, manager, id,
                             "Le fichier temporaire est hors du dossier privé attendu");
                 }
@@ -139,7 +157,12 @@ public final class OfflineMapInstallWorker extends Worker {
         return value.contains("mapsforge") || value.contains("empreinte sha-256")
                 || value.contains("taille du fichier téléchargé incohérente")
                 || value.contains("hors du dossier privé") || value.contains("identifiant de région absent")
+                || value.contains("chemin du catalogue incohérent")
+                || value.contains("chemin de catalogue invalide")
+                || value.contains("chemin cartographique invalide")
+                || value.contains("nom de région non autorisé")
                 || value.contains("fichier téléchargé sans chemin local")
+                || value.contains("chemin du téléchargement local absent")
                 || value.contains("fichier local");
     }
 
