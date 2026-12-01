@@ -156,6 +156,10 @@ public class AdvancedTest {
         ok(gpx.contains("<hdop>0.90</hdop>"), "GPX : HDOP (element standard GPX 1.1)") ; ok(gpx.contains("<extensions>"), "GPX : bloc extensions present");
         ok(gpx.contains("&lt;test&gt; &amp; co"), "GPX : échappement XML du nom");
         ok(gpx.trim().endsWith("</gpx>"), "GPX : fermeture");
+        GpxWriter.TrackPoint noUtcTime = new GpxWriter.TrackPoint(-1L, 48.8586, 2.2947, Double.NaN);
+        String noUtcTimeXml = GpxWriter.pointXml(noUtcTime, GpxWriter.Version.V11);
+        ok(!noUtcTimeXml.contains("<time>") && !noUtcTimeXml.contains("1970-01-01"),
+                "GPX : un temps UTC inconnu est omis, jamais converti en date par défaut");
         ok(GpxWriter.iso8601(0).equals("1970-01-01T00:00:00Z"), "GPX : ISO 8601 epoch");
         ok(GpxWriter.fileName(0).startsWith("Trace_1970_01_01_"), "GPX : nom horodaté, format Trace_");
 

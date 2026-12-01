@@ -39,11 +39,15 @@ public final class TrackingState {
             this.hasFix = hasFix;
             this.latitude = latitude;
             this.longitude = longitude;
-            this.altitude = altitude;
+            boolean validAltitude = GnssAltitudePolicy.isValidAltitudeValue(altitude);
+            this.altitude = validAltitude ? altitude : Double.NaN;
             this.accuracy = accuracy;
             this.speedMps = speedMps;
             this.bearingDeg = bearingDeg;
-            this.hasAltitudeFix = hasAltitudeFix;
+            // Défense en profondeur : l'indicateur ne peut pas annoncer une
+            // mesure verticale actuelle si la valeur stockée est non finie ou
+            // hors des bornes d'altitude retenues par le projet.
+            this.hasAltitudeFix = hasAltitudeFix && validAltitude;
         }
 
         private static PositionSnapshot empty() {
@@ -381,10 +385,11 @@ public final class TrackingState {
                                                       float bearingDeg,
                                                       boolean hasAltitudeFix) {
         PositionSnapshot current = position;
-        double retainedAltitude = replaceAltitude
-                ? altitudeCandidate : current.altitude;
+        boolean candidateUsable = replaceAltitude && hasAltitudeFix
+                && GnssAltitudePolicy.isValidAltitudeValue(altitudeCandidate);
+        double retainedAltitude = candidateUsable ? altitudeCandidate : current.altitude;
         position = new PositionSnapshot(true, latitude, longitude, retainedAltitude,
-                accuracy, speedMps, bearingDeg, hasAltitudeFix);
+                accuracy, speedMps, bearingDeg, candidateUsable);
     }
 
     /** Marque la position comme non actuelle sans effacer les dernières coordonnées. */

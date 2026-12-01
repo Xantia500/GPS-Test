@@ -837,6 +837,11 @@ public final class FixQuality {
          *                       monotone du fix lui-même.
          */
         public void beginEpoch(long firstFixWallMs, long t0ElapsedMs) {
+            // Une ancre UTC absente ou un temps monotone invalide ne doit pas
+            // créer une époque synthétique. Le premier point reste sans <time>
+            // jusqu'à la réception d'une véritable heure civile positive.
+            // Une époque établie est immuable pour toute la session.
+            if (epochSet || firstFixWallMs <= 0L || t0ElapsedMs < 0L) return;
             epochWallMs = firstFixWallMs;
             epochElapsedMs = t0ElapsedMs;
             epochSet = true;
@@ -863,10 +868,16 @@ public final class FixQuality {
          * reste valide.
          */
         public long epochTimeMs(long nowElapsedMs) {
-            if (!epochSet) return 0L;
-            long t = epochWallMs + (nowElapsedMs - epochElapsedMs);
+            // -1 est volontairement compris par GpxWriter comme « <time>
+            // indisponible ». Un fix réel ne doit jamais être daté de 1970 ou
+            // de l'heure courante par défaut lorsque l'ancre UTC manque.
+            if (!epochSet || nowElapsedMs < epochElapsedMs) return -1L;
+            long elapsedDelta = nowElapsedMs - epochElapsedMs;
+            if (elapsedDelta < 0L || epochWallMs > Long.MAX_VALUE - elapsedDelta) return -1L;
+            long t = epochWallMs + elapsedDelta;
             if (t <= lastEpochTimeMs) {
-                t = lastEpochTimeMs + 1;
+                if (lastEpochTimeMs == Long.MAX_VALUE) return -1L;
+                t = lastEpochTimeMs + 1L;
                 clampedCount++;
             }
             lastEpochTimeMs = t;
@@ -879,8 +890,19 @@ public final class FixQuality {
          * reste cohérente en relatif, mais son heure absolue dérive.
          */
         public long driftMs(long nowWallMs, long nowElapsedMs) {
-            if (!epochSet) return 0L;
-            return (epochWallMs + (nowElapsedMs - epochElapsedMs)) - nowWallMs;
+            // Long.MIN_VALUE signifie « dérive inconnue » : zéro serait une
+            // affirmation trompeuse d'absence de dérive sans ancre UTC.
+            if (!epochSet || nowElapsedMs < epochElapsedMs) return Long.MIN_VALUE;
+            long elapsedDelta = nowElapsedMs - epochElapsedMs;
+            if (elapsedDelta < 0L || epochWallMs > Long.MAX_VALUE - elapsedDelta) {
+                return Long.MIN_VALUE;
+            }
+            long derivedWallMs = epochWallMs + elapsedDelta;
+            try {
+                return Math.subtractExact(derivedWallMs, nowWallMs);
+            } catch (ArithmeticException overflow) {
+                return Long.MIN_VALUE;
+            }
         }
 
         /**

@@ -3745,12 +3745,18 @@ public class TrackingService extends Service {
                         ? fixElapsedNanos / 1_000_000L : callbackReceivedElapsedMs;
                 final TrackingState.SatelliteSnapshot satelliteStatus =
                         state.snapshotSatelliteStatus();
-                final long nowWall = System.currentTimeMillis();
                 String trackingNotice = state.getTrackingNotice();
                 if (trackingNotice != null && trackingNotice.startsWith("Position GNSS :")) {
                     state.setTrackingNotice(null);
                 }
-                if (state.getFirstFixMs() < 0) state.setFirstFixMs(location.getTime() > 0 ? location.getTime() : nowWall);
+                // L'heure civile d'un point GPX n'est renseignée que si Android
+                // fournit une vraie valeur positive. Ne jamais la remplacer par
+                // l'heure de traitement ou de réception : ces horloges décrivent
+                // un autre événement et ne sont pas une mesure UTC du fix.
+                final long fixWall = location.getTime();
+                if (fixWall > 0L && state.getFirstFixMs() < 0L) {
+                    state.setFirstFixMs(fixWall);
+                }
                 if (state.getFirstFixElapsedMs() < 0) {
                     state.setFirstFixElapsedMs(Math.max(state.getSessionStartElapsedMs(), fixElapsed));
                 }
@@ -3759,7 +3765,6 @@ public class TrackingService extends Service {
                 double lon = location.getLongitude();
                 float acc = location.hasAccuracy()
                         ? location.getAccuracy() : Float.NaN;
-                long fixWall = location.getTime() > 0 ? location.getTime() : nowWall;
 
                 // NOMBRE DE SATELLITES RÉELLEMENT UTILISÉS.
                 // `state.getSatellitesUsed()` vient de GnssStatus.usedInFix —
@@ -3781,8 +3786,10 @@ public class TrackingService extends Service {
                 // déclarée par le récepteur. En 2D explicite, on n'enregistre
                 // jamais l'altitude éventuellement propagée par l'OEM.
                 final int freshGsaFixType = receiverDop.freshFixType(nowElapsed, 5_000L);
-                final boolean altitudeAvailable = location.hasAltitude()
-                        && freshGsaFixType != 2;
+                final double altitudeMeters = location.hasAltitude()
+                        ? location.getAltitude() : Double.NaN;
+                final boolean altitudeAvailable = GnssAltitudePolicy.isUsableAltitude(
+                        location.hasAltitude(), altitudeMeters, freshGsaFixType);
 
                 // ══════════════════════════════════════════════════════════
                 // LA DÉCISION EST PRISE ICI, ET NULLE PART AILLEURS.
@@ -3808,7 +3815,7 @@ public class TrackingService extends Service {
                 if (d.accept) {
                     // ANCRE DE TRACE : fixée UNE fois, au premier fix
                     // accepté. t0 est la lecture monotone de CE point.
-                    if (!fixTracker.isEpochSet()) {
+                    if (!fixTracker.isEpochSet() && fixWall > 0L) {
                         fixTracker.beginEpoch(fixWall, fixElapsed);
                     }
                     // L'ALTITUDE N'EST PLUS JAMAIS ÉCRASÉE PAR NaN.
@@ -3824,9 +3831,8 @@ public class TrackingService extends Service {
                     // connue, et on marque séparément hasAltitudeFix=false.
                     // Le fix horizontal 2D reste valide et s'affiche en ambre.
                     double altitudeCandidate = altitudeAvailable
-                            ? location.getAltitude() : Double.NaN;
-                    boolean replaceAltitude = altitudeAvailable
-                            && Double.isFinite(altitudeCandidate);
+                            ? altitudeMeters : Double.NaN;
+                    boolean replaceAltitude = altitudeAvailable;
                     state.publishAcceptedPosition(lat, lon, altitudeCandidate,
                             replaceAltitude, acc,
                             location.hasSpeed() ? location.getSpeed() : Float.NaN,
@@ -3961,8 +3967,7 @@ public class TrackingService extends Service {
                     // t = heure_du_premier_fix + (elapsed_maintenant - t0)
                     long writeTime = fixTracker.epochTimeMs(fixElapsed);
                     GpxWriter.TrackPoint p = new GpxWriter.TrackPoint(writeTime, lat, lon,
-                            altitudeAvailable && Double.isFinite(location.getAltitude())
-                                    ? location.getAltitude() : Double.NaN);
+                            altitudeAvailable ? altitudeMeters : Double.NaN);
                     if (location.hasSpeed()) p.speedMps = location.getSpeed();
                     if (location.hasBearing()) p.courseDeg = location.getBearing();
                     if (location.hasAccuracy()) p.accuracyM = acc;

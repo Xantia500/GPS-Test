@@ -597,6 +597,30 @@ public class FixQualityTest {
         ok(Math.abs(drift) > FixQuality.Tracker.EPOCH_DRIFT_WARN_MS == false,
                 "6 s < seuil d'avertissement (5 min) : pas d'alerte inutile");
 
+        // Une heure civile absente ne doit jamais être remplacée par une
+        // heure de réception/traitement. Les premiers points restent sans
+        // horodatage jusqu'à une ancre UTC réelle.
+        FixQuality.Tracker unknownEpoch = new FixQuality.Tracker();
+        unknownEpoch.beginEpoch(0L, T0E);
+        ok(!unknownEpoch.isEpochSet(),
+                "heure civile nulle : aucune époque UTC synthétique n'est créée");
+        ok(unknownEpoch.epochTimeMs(T0E) == -1L,
+                "sans ancre UTC, le temps GPX reste explicitement indisponible");
+        ok(unknownEpoch.driftMs(W1, T0E) == Long.MIN_VALUE,
+                "sans ancre UTC, la dérive reste inconnue et non présentée comme nulle");
+        unknownEpoch.beginEpoch(-1L, T0E);
+        ok(!unknownEpoch.isEpochSet(),
+                "heure civile négative : aucune époque UTC synthétique n'est créée");
+        unknownEpoch.beginEpoch(W1, T0E + 5_000L);
+        ok(unknownEpoch.isEpochSet()
+                        && unknownEpoch.epochTimeMs(T0E + 5_000L) == W1,
+                "la première heure civile réelle ancre les points suivants");
+        unknownEpoch.beginEpoch(W1 + 999_999L, T0E + 6_000L);
+        ok(unknownEpoch.epochTimeMs(T0E + 6_000L) == W1 + 1_000L,
+                "une ancre déjà établie ne peut pas être remplacée en cours de session");
+        ok(unknownEpoch.epochTimeMs(T0E + 4_000L) == -1L,
+                "un temps monotone antérieur à l'ancre ne reçoit pas une heure GPX inventée");
+
         // ============================================================
         section("24. Règle 3 + n constellations (correction utilisateur)");
         // ============================================================

@@ -1,0 +1,17 @@
+GPS-Test LOT 8C-R4.17 / MAJ30 — résultats réellement exécutés
+Date : 2026-12-01
+
+JVM : 62 suites / 1 979 assertions / 0 échec
+Vérificateurs statiques : 25 / 25 réussis individuellement
+Python py_compile tools/*.py : OK
+Audit Android statique : 23 XML / 102 sources Java : OK
+Audit cartographique : 126 fichiers, aucun moteur/provider raster : OK
+Vérification viewport : 23 contrôles : OK
+Workflow YAML : valide (jobs android, gpx-xsd)
+
+Non exécuté (consigne utilisateur) :
+- Gradle / :app:assembleDebug
+- :app:lintDebug
+- émulateur / ADB / tests sur appareil
+
+La validation Android MAJ30 doit être réalisée via GitHub Actions par l'utilisateur.

@@ -225,13 +225,18 @@ def main() -> int:
     require("public PositionSnapshot snapshotPosition()" in state,
             "lecteur obtient une référence immuable cohérente")
     require("public synchronized void publishAcceptedPosition(" in state
-            and "boolean replaceAltitude" in state and "? altitudeCandidate : current.altitude" in state,
-            "publication synchronisée et conservation atomique de la dernière altitude fiable")
+            and "boolean replaceAltitude" in state
+            and "candidateUsable ? altitudeCandidate : current.altitude" in state
+            and "GnssAltitudePolicy.isValidAltitudeValue(altitudeCandidate)" in state,
+            "publication synchronisée, validation du candidat et conservation atomique de la dernière altitude fiable")
     require("public synchronized void markFixUnavailable(boolean clearMotion)" in state,
             "invalidation du fix publiée en un seul snapshot sans effacer les coordonnées")
     require("private synchronized void resetPositionSnapshot()" in state
             and "resetPositionSnapshot();" in state,
             "nouvelle session publie atomiquement un snapshot vide")
+    require("boolean validAltitude = GnssAltitudePolicy.isValidAltitudeValue(altitude);" in state
+            and "this.hasAltitudeFix = hasAltitudeFix && validAltitude;" in state,
+            "le constructeur snapshot refuse les altitudes non finies ou hors bornes")
 
     require("state.publishAcceptedPosition(" in service,
             "TrackingService publie chaque fix accepté en une seule opération")

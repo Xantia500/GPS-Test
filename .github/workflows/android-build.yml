@@ -94,6 +94,9 @@ jobs:
       - name: Verify atomic GNSS position snapshot contract
         run: python3 tools/verify_tracking_position_snapshot.py
 
+      - name: Verify GNSS altitude and UTC integrity contract
+        run: python3 tools/verify_gnss_altitude_time_integrity.py
+
       - name: Verify atomic GNSS receiver DOP snapshot contract
         run: python3 tools/verify_tracking_receiver_dop_snapshot.py
 

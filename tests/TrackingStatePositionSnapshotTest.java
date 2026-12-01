@@ -31,6 +31,35 @@ public final class TrackingStatePositionSnapshotTest {
         check(state.getLatitude() == first.latitude && state.getLongitude() == first.longitude,
                 "les accesseurs historiques lisent la publication courante");
 
+        state.setPosition(48.6, 2.2, Double.NaN, 3.0f, 0.0f, 0.0f, true, true);
+        TrackingState.PositionSnapshot missingAltitude = state.snapshotPosition();
+        check(!missingAltitude.hasAltitudeFix && Double.isNaN(missingAltitude.altitude),
+                "un snapshot ne peut pas déclarer un fix vertical avec altitude NaN");
+        state.setPosition(48.7, 2.3, 10_000.1, 3.0f, 0.0f, 0.0f, true, true);
+        TrackingState.PositionSnapshot excessiveAltitude = state.snapshotPosition();
+        check(!excessiveAltitude.hasAltitudeFix && Double.isNaN(excessiveAltitude.altitude),
+                "une altitude hors bornes ne peut pas être conservée comme mesure verticale valide");
+
+        state.setPosition(48.5, 2.1, 125.5, 3.25f, 4.5f, 181.0f, true, true);
+        state.publishAcceptedPosition(49.0, 3.0, Double.NaN, true,
+                2.5f, 5.0f, 90.0f, true);
+        TrackingState.PositionSnapshot invalidCandidate = state.snapshotPosition();
+        check(invalidCandidate.altitude == 125.5 && !invalidCandidate.hasAltitudeFix,
+                "un candidat NaN annoncé remplaçable conserve l'ancienne altitude sans l'annoncer actuelle");
+
+        state.publishAcceptedPosition(49.0, 3.0, 10_000.0, true,
+                2.5f, 5.0f, 90.0f, true);
+        TrackingState.PositionSnapshot boundaryAltitude = state.snapshotPosition();
+        check(boundaryAltitude.altitude == 10_000.0 && boundaryAltitude.hasAltitudeFix,
+                "la borne supérieure ±10 000 m est inclusive dans le snapshot");
+
+        state.publishAcceptedPosition(49.1, 3.1, -10_000.0, true,
+                2.5f, 5.0f, 90.0f, true);
+        TrackingState.PositionSnapshot lowerBoundaryAltitude = state.snapshotPosition();
+        check(lowerBoundaryAltitude.altitude == -10_000.0 && lowerBoundaryAltitude.hasAltitudeFix,
+                "la borne inférieure −10 000 m est inclusive dans le snapshot");
+
+        state.setPosition(48.5, 2.1, 125.5, 3.25f, 4.5f, 181.0f, true, true);
         state.publishAcceptedPosition(49.0, 3.0, Double.NaN, false,
                 2.5f, 5.0f, 90.0f, false);
         TrackingState.PositionSnapshot second = state.snapshotPosition();
@@ -78,7 +107,7 @@ public final class TrackingStatePositionSnapshotTest {
             try {
                 start.await();
                 for (int i = 1; i <= updates; i++) {
-                    state.setPosition(i, -i, i * 2.0,
+                    state.setPosition(i, -i, i * 0.2,
                             (float) i, (float) -i, (float) (i % 360), true, true);
                 }
             } catch (Throwable failure) {
@@ -118,7 +147,7 @@ public final class TrackingStatePositionSnapshotTest {
         observed.set(true);
         double latitude = snapshot.latitude;
         if (snapshot.longitude != -latitude
-                || snapshot.altitude != latitude * 2.0
+                || snapshot.altitude != latitude * 0.2
                 || snapshot.accuracy != (float) latitude
                 || snapshot.speedMps != (float) -latitude
                 || snapshot.bearingDeg != (float) (((int) latitude) % 360)
