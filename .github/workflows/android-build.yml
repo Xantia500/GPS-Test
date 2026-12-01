@@ -103,6 +103,9 @@ jobs:
       - name: Verify storage failure classification and CSV durability telemetry
         run: python3 tools/verify_storage_diagnostics.py
 
+      - name: Verify GPX segment lifecycle and crash recovery matrix
+        run: python3 tools/verify_tracking_service_lifecycle.py
+
       - name: Verify atomic GNSS receiver DOP snapshot contract
         run: python3 tools/verify_tracking_receiver_dop_snapshot.py
 

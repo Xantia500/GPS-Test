@@ -139,8 +139,8 @@ def main() -> int:
     require("fileHandler.post(() ->" in post_process
             and "cleanHandler.post(() ->" in post_process
             and "final Handler cleanHandler = ioClean" in post_process
-            and "segment.closed" in post_process,
-            "le post-traitement attend la fermeture avant de lire le segment", failures)
+            and "segment.ioState.isClosed()" in post_process,
+            "le post-traitement attend la fermeture synchronisée avant de lire le segment", failures)
     require("TrackCleaner.clean(src" in post_process
             and "metaHandler.post(() ->" not in post_process,
             "le nettoyage lourd ne s'exécute plus sur le worker de métadonnées", failures)

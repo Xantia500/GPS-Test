@@ -199,10 +199,6 @@ public class TrackingService extends Service {
         int pointsQueued;
         int pointsFailedAfterQueue;
         volatile int pointsWritten;
-        volatile boolean acceptingPoints = true;
-        volatile boolean closed;
-        volatile boolean writeFailed;
-        volatile boolean openFailed;
 
         RecordingSegment(long id, String sessionId, android.net.Uri tree,
                          GpxWriter.Version version, int counterEpoch, long nowElapsed) {
@@ -534,7 +530,7 @@ public class TrackingService extends Service {
      * Un booléen explicite dit laquelle des deux situations on est en train
      * de vivre.
      */
-    private boolean stopRequested = false;
+    private volatile boolean stopRequested = false;
     /** Dernier startId livré : stopSelf(startId) protège les redémarrages rapprochés. */
     private int latestStartId = 0;
 
@@ -1936,8 +1932,6 @@ public class TrackingService extends Service {
                 segment, baseName, nowWallMs));
         if (!accepted) {
             activeSegment = null;
-            segment.acceptingPoints = false;
-            segment.openFailed = true;
             segment.ioState.failOpen();
             state.setGpxError("File d'écriture indisponible : ouverture GPX non mise en file");
             return false;
@@ -2014,9 +2008,7 @@ public class TrackingService extends Service {
                 }
                 segment.output = null;
                 segment.writer = null;
-                segment.openFailed = true;
-                segment.writeFailed = true;
-                segment.ioState.failOpen();
+                segment.ioState.markOpenFailed();
             }
             final File failedFile = file;
             if (failedFile != null) queueSegmentRegistration(segment);
@@ -2031,7 +2023,7 @@ public class TrackingService extends Service {
                 }
                 if (activeSegment == segment) {
                     activeSegment = null;
-                    segment.acceptingPoints = false;
+                    segment.ioState.stopAcceptingPoints();
                     lastClosedSegment = segment;
                     state.setRecording(false);
                 }
@@ -2079,10 +2071,11 @@ public class TrackingService extends Service {
     private void appendPoint(final GpxWriter.TrackPoint p) {
         final RecordingSegment segment = activeSegment;
         if (segment == null) return; // pas d'enregistrement actif
-        if (segment.closed || !segment.acceptingPoints || segment.openFailed) {
+        if (segment.ioState.isClosed() || !segment.ioState.isAcceptingPoints()
+                || segment.ioState.hasOpenFailed()) {
             state.incrementPointsAccepted(segment.counterEpoch);
             state.incrementPointsFailedBeforeQueue(segment.counterEpoch);
-            state.setGpxError(segment.openFailed
+            state.setGpxError(segment.ioState.hasOpenFailed()
                     ? "Ouverture GPX échouée : point accepté mais non enregistré"
                     : "Point accepté mais segment GPX déjà fermé ou indisponible");
             state.notifyChanged();
@@ -2095,7 +2088,7 @@ public class TrackingService extends Service {
         synchronized (segment) {
             state.incrementPointsAccepted(segment.counterEpoch);
             segment.pointsAccepted++;
-            if (segment.writeFailed) {
+            if (segment.ioState.hasWriteFailed()) {
                 state.incrementPointsFailedBeforeQueue(segment.counterEpoch);
                 state.setGpxError("Écriture GPX interrompue : le fichier est en erreur.");
                 state.notifyChanged();
@@ -2119,9 +2112,10 @@ public class TrackingService extends Service {
                 boolean written = false;
                 try {
                     synchronized (segment.ioLock) {
-                        if (segment.closed || segment.writeFailed || segment.openFailed
+                        if (segment.ioState.isClosed() || segment.ioState.hasWriteFailed()
+                                || segment.ioState.hasOpenFailed()
                                 || !segment.ioState.canWrite() || segment.writer == null) {
-                            throw new java.io.IOException(segment.openFailed
+                            throw new java.io.IOException(segment.ioState.hasOpenFailed()
                                     ? "ouverture GPX échouée"
                                     : "segment fermé ou écriture en erreur");
                         }
@@ -2140,9 +2134,9 @@ public class TrackingService extends Service {
                         }
                     }
                 } catch (Exception e) {
-                    segment.writeFailed = true;
+                    segment.ioState.markWriteFailed();
                     written = false;
-                    if (!segment.openFailed) {
+                    if (!segment.ioState.hasOpenFailed()) {
                         errorMessage = StorageFailureClassifier.withContext("Écriture GPX", e);
                     }
                 }
@@ -2165,6 +2159,7 @@ public class TrackingService extends Service {
                 segment.pointsQueued++;
                 state.incrementPointsQueued(segment.counterEpoch);
             } else {
+                segment.ioState.markWriteFailed();
                 state.incrementPointsFailedBeforeQueue(segment.counterEpoch);
                 state.setGpxError("File d'écriture indisponible : point accepté mais non mis en file");
             }
@@ -2191,7 +2186,8 @@ public class TrackingService extends Service {
      */
     private void syncSegmentAndCheckpoint(RecordingSegment segment) throws java.io.IOException {
         if (segment == null || segment.writer == null || segment.output == null
-                || segment.file == null || segment.writeFailed || segment.openFailed) return;
+                || segment.file == null || segment.ioState.hasWriteFailed()
+                || segment.ioState.hasOpenFailed()) return;
         segment.writer.flush();
         long now = android.os.SystemClock.elapsedRealtime();
         segment.lastFlushElapsedMs = now;
@@ -2305,7 +2301,7 @@ public class TrackingService extends Service {
         if (writerHandler == null || !writerHandler.post(() -> {
             try {
                 synchronized (segment.ioLock) {
-                    if (!segment.closed && !segment.openFailed
+                    if (!segment.ioState.isClosed() && !segment.ioState.hasOpenFailed()
                             && segment.ioState.canWrite() && segment.writer != null) {
                         long now = android.os.SystemClock.elapsedRealtime();
                         if (now - segment.lastSyncElapsedMs >= SYNC_EVERY_MS) {
@@ -2317,7 +2313,7 @@ public class TrackingService extends Service {
                     }
                 }
             } catch (Exception e) {
-                segment.writeFailed = true;
+                segment.ioState.markWriteFailed();
                 reportSegmentGpxError(segment, StorageFailureClassifier.withContext("Flush GPX", e));
             }
         })) {
@@ -2454,7 +2450,7 @@ public class TrackingService extends Service {
             final RecordingSegment segment = activeSegment;
             if (segment == null) return null;
             activeSegment = null;
-            segment.acceptingPoints = false;
+            segment.ioState.stopAcceptingPoints();
             lastClosedSegment = segment;
             if (segment.file != null) {
                 gpxFile = segment.file;
@@ -2481,9 +2477,9 @@ public class TrackingService extends Service {
         boolean closedCleanly = false;
         try {
             synchronized (segment.ioLock) {
-                if (!segment.closed) {
+                if (!segment.ioState.isClosed()) {
                     if (segment.ioState.canWrite() && segment.writer != null
-                            && !segment.writeFailed) {
+                            && !segment.ioState.hasWriteFailed()) {
                         segment.writer.write(GpxWriter.footer());
                         // Le checkpoint final inclut le pied : si sync réussit,
                         // le préfixe enregistré correspond au GPX complet fermé.
@@ -2496,19 +2492,17 @@ public class TrackingService extends Service {
                         if (segment.writer != null) segment.writer.close();
                         else if (segment.output != null) segment.output.close();
                     }
-                    segment.closed = true;
                     segment.ioState.finishClose();
                 }
             }
         } catch (Exception e) {
-            segment.writeFailed = true;
-            segment.closed = true;
+            segment.ioState.markWriteFailed();
             segment.ioState.finishClose();
             reportSegmentGpxError(segment, StorageFailureClassifier.withContext("Fermeture GPX", e));
             try { if (segment.output != null) segment.output.close(); } catch (Exception ignored) { }
         }
-        if (closedCleanly && !segment.writeFailed && !segment.openFailed
-                && segment.file != null) {
+        if (closedCleanly && !segment.ioState.hasWriteFailed()
+                && !segment.ioState.hasOpenFailed() && segment.file != null) {
             GpxCheckpoint.Snapshot finalCheckpoint = segment.checkpoint.snapshot();
             // N'effacer l'entrée de récupération qu'après un checkpoint qui
             // couvre exactement le fichier fermé, pied GPX compris.
@@ -2520,7 +2514,8 @@ public class TrackingService extends Service {
             }
         }
         if (segment.publishEnabled) {
-            if (!closedCleanly || segment.writeFailed || segment.openFailed || segment.file == null) {
+            if (!closedCleanly || segment.ioState.hasWriteFailed()
+                    || segment.ioState.hasOpenFailed() || segment.file == null) {
                 ui.post(() -> {
                     if (isLatestCounterSegment(segment)) {
                         state.setPublishStatus("err:trace locale incomplète — copie externe non publiée");
@@ -2687,8 +2682,8 @@ public class TrackingService extends Service {
 
         boolean barrierQueued = fileHandler.post(() -> {
             final File src = segment.file;
-            if (src == null || !src.exists() || segment.openFailed
-                    || segment.writeFailed || !segment.closed) {
+            if (src == null || !src.exists() || segment.ioState.hasOpenFailed()
+                    || segment.ioState.hasWriteFailed() || !segment.ioState.isClosed()) {
                 ui.post(() -> {
                     state.setCleanResult("Trace brute conservée — segment incomplet ou ouverture GPX échouée");
                     state.notifyChanged();
@@ -3961,19 +3956,20 @@ public class TrackingService extends Service {
                             boolean breakQueued = ioFile.post(() -> {
                                 try {
                                     synchronized (segment.ioLock) {
-                                        if (segment.closed || segment.writeFailed || segment.openFailed
+                                        if (segment.ioState.isClosed() || segment.ioState.hasWriteFailed()
+                                                || segment.ioState.hasOpenFailed()
                                                 || !segment.ioState.canWrite() || segment.writer == null) return;
                                         segment.writer.write(GpxWriter.segmentBreak(segment.version));
                                         segment.writer.flush();
                                         segment.lastFlushElapsedMs = android.os.SystemClock.elapsedRealtime();
                                     }
                                 } catch (Exception e) {
-                                    segment.writeFailed = true;
+                                    segment.ioState.markWriteFailed();
                                     reportSegmentGpxError(segment, "Coupure GPX : " + e.getMessage());
                                 }
                             });
                             if (!breakQueued) {
-                                segment.writeFailed = true;
+                                segment.ioState.markWriteFailed();
                                 state.setGpxError("Coupure GPX non mise en file : worker indisponible");
                             }
                         }
