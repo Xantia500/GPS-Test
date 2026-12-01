@@ -1,0 +1,16 @@
+GPS-Test — LOT 8C-R4.16 FIX TYPAGE — MAJ29
+Date : 1er décembre 2026
+Base : MAJ28
+
+Erreur GitHub initiale : OfflinePlaceholderMapRenderer.java:137, double transmis à un helper float.
+Correction : helper unproject(double, double), aligné sur MapRegionProjection.unproject(double, double).
+
+Tests JVM : 61 suites / 1 951 assertions / 0 échec.
+Vérificateurs statiques : 24/24 réussis individuellement.
+Contrat viewport : 23 contrôles.
+Audit Android statique : 23 XML / 101 Java.
+Audit cartographique : 125 fichiers.
+Python py_compile : OK.
+
+Compilation Android / Gradle / Lint par l'assistant : NON EXÉCUTÉS.
+Validation GitHub MAJ29 : EN ATTENTE.

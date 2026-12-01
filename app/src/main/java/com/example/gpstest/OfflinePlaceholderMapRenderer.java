@@ -329,7 +329,10 @@ public final class OfflinePlaceholderMapRenderer implements MapRenderer {
                     Math.round(dp(34)), Math.round(dp(46)));
         }
 
-        private double[] unproject(float screenX, float screenY) {
+        // Les coordonnées écran sont conservées en double jusqu'à la projection inverse.
+        // Les floats fournis par MotionEvent sont élargis sans perte ; le centre demi-pixel
+        // calculé depuis les dimensions de la vue ne subit aucune conversion réductrice.
+        private double[] unproject(double screenX, double screenY) {
             return MapRegionProjection.unproject(screenX, screenY, bounds,
                     getWidth(), getHeight(), zoom, panX, panY,
                     Math.round(dp(34)), Math.round(dp(46)));

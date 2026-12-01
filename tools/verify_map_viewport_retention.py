@@ -12,6 +12,7 @@ MODEL = JAVA / "MapViewportSnapshot.java"
 RENDERER = JAVA / "MapRenderer.java"
 MAPSFORGE = JAVA / "MapsforgeMapRenderer.java"
 PLACEHOLDER = JAVA / "OfflinePlaceholderMapRenderer.java"
+PROJECTION = JAVA / "MapRegionProjection.java"
 ACTIVITY = JAVA / "MapActivity.java"
 TEST = ROOT / "tests/MapViewportSnapshotTest.java"
 
@@ -52,6 +53,7 @@ model = clean_java(MODEL.read_text(encoding="utf-8"))
 renderer = clean_java(RENDERER.read_text(encoding="utf-8"))
 mapsforge = clean_java(MAPSFORGE.read_text(encoding="utf-8"))
 placeholder = clean_java(PLACEHOLDER.read_text(encoding="utf-8"))
+projection = clean_java(PROJECTION.read_text(encoding="utf-8"))
 activity = clean_java(ACTIVITY.read_text(encoding="utf-8"))
 test = TEST.read_text(encoding="utf-8")
 
@@ -77,7 +79,15 @@ check("le viewport en attente est appliqué avant le fit initial Mapsforge",
       and layout_listener.find("applyPendingViewportSnapshot()") < layout_listener.find("MapZoomCalculator.fit("))
 check("un recentrage explicite GNSS annule le viewport Mapsforge différé",
       "pendingViewportSnapshot = null;" in body_after(mapsforge, "@Override public void animateTo(MapPoint point)"))
-check("placeholder capture le centre écran via unproject", "unproject(getWidth() * 0.5d, getHeight() * 0.5d)" in placeholder)
+check("placeholder conserve les coordonnées écran en double jusqu'à unproject",
+      "private double[] unproject(double screenX, double screenY)" in placeholder
+      and "unproject(getWidth() * 0.5d, getHeight() * 0.5d)" in placeholder
+      and "private double[] unproject(float screenX, float screenY)" not in placeholder)
+check("la projection inverse accepte et transmet les deux coordonnées en double",
+      bool(re.search(
+          r"public\s+static\s+double\[\]\s+unproject\(\s*double\s+screenX\s*,\s*double\s+screenY\s*,",
+          projection))
+      and "MapRegionProjection.unproject(screenX, screenY, bounds," in placeholder)
 check("placeholder diffère l'application jusqu'à une taille mesurable", "pendingViewportSnapshot" in placeholder
       and "onSizeChanged(int width, int height" in placeholder
       and "applyPendingViewportSnapshot();" in placeholder)
