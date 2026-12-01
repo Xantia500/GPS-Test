@@ -291,10 +291,11 @@ public class ExpertActivity extends AppCompatActivity {
             details.append("Abonnement mesures : inactif\n");
         }
         details.append(String.format(Locale.FRANCE,
-                "Événements de journal reçus (mesures + NMEA) : %d\nLignes confiées au worker : %d\nLignes en attente : %d\nLignes sérialisées : %d\nLignes perdues : %d\nLignes trop longues écartées (> %d caractères) : %d\n",
+                "Événements de journal reçus (mesures + NMEA) : %d\nLignes confiées au worker : %d\nLignes en attente : %d\nLignes sérialisées : %d\nLignes couvertes par un sync confirmé : %d\nLignes perdues : %d\nLignes trop longues écartées (> %d caractères) : %d\n",
                 state.getRawCsvEventsReceived(), state.getRawCsvRowsQueued(),
                 state.getRawCsvRowsPending(), state.getRawCsvRowsWritten(),
-                state.getRawCsvRowsDropped(), RawMeasurementsCsvLogger.MAX_ROW_CHARACTERS,
+                state.getRawCsvRowsSyncConfirmed(), state.getRawCsvRowsDropped(),
+                RawMeasurementsCsvLogger.MAX_ROW_CHARACTERS,
                 state.getRawCsvOversizedRowsDropped()));
         details.append("Trames NMEA Expert tronquées pour affichage : ")
                 .append(state.getExpertNmeaLinesTruncated())

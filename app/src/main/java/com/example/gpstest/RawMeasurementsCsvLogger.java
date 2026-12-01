@@ -31,6 +31,11 @@ public final class RawMeasurementsCsvLogger {
         void onClosed(File file, Snapshot snapshot, String error);
     }
 
+    /** Point d'injection limité aux tests de confirmation de durabilité. */
+    interface SyncOperation {
+        void sync(FileOutputStream output) throws IOException;
+    }
+
     public static final class Options {
         public final boolean time;
         public final boolean signal;
@@ -56,15 +61,18 @@ public final class RawMeasurementsCsvLogger {
         public final long eventsReceived;
         public final long rowsQueued;
         public final int rowsPending;
+        /** Lignes remises entièrement au BufferedWriter, pas nécessairement synchronisées. */
         public final long rowsWritten;
+        /** Lignes couvertes par le dernier FileDescriptor.sync() confirmé. */
+        public final long rowsSyncConfirmed;
         public final long rowsDropped;
         public final long oversizedRowsDropped;
         public final String durabilityWarning;
 
         private Snapshot(long generation, boolean opening, boolean ready, boolean closing,
                 long eventsReceived, long rowsQueued, int rowsPending,
-                long rowsWritten, long rowsDropped, long oversizedRowsDropped,
-                String durabilityWarning) {
+                long rowsWritten, long rowsSyncConfirmed, long rowsDropped,
+                long oversizedRowsDropped, String durabilityWarning) {
             this.generation = generation;
             this.opening = opening;
             this.ready = ready;
@@ -73,6 +81,7 @@ public final class RawMeasurementsCsvLogger {
             this.rowsQueued = rowsQueued;
             this.rowsPending = rowsPending;
             this.rowsWritten = rowsWritten;
+            this.rowsSyncConfirmed = rowsSyncConfirmed;
             this.rowsDropped = rowsDropped;
             this.oversizedRowsDropped = oversizedRowsDropped;
             this.durabilityWarning = durabilityWarning;
@@ -90,6 +99,7 @@ public final class RawMeasurementsCsvLogger {
 
     private final Object lock = new Object();
     private final Listener listener;
+    private final SyncOperation syncOperation;
     private HandlerThread thread;
     private Handler worker;
     private BufferedWriter writer;
@@ -107,13 +117,20 @@ public final class RawMeasurementsCsvLogger {
     private long rowsQueued;
     private int rowsPending;
     private long rowsWritten;
+    private long rowsSyncConfirmed;
     private long rowsDropped;
     private long oversizedRowsDropped;
     private String durabilityWarning;
     private String terminalError;
 
     public RawMeasurementsCsvLogger(Listener listener) {
+        this(listener, output -> output.getFD().sync());
+    }
+
+    RawMeasurementsCsvLogger(Listener listener, SyncOperation syncOperation) {
+        if (syncOperation == null) throw new IllegalArgumentException("syncOperation null");
         this.listener = listener;
+        this.syncOperation = syncOperation;
     }
 
     /** Ouvre un nouveau CSV de façon asynchrone. */
@@ -140,6 +157,7 @@ public final class RawMeasurementsCsvLogger {
             rowsQueued = 0L;
             rowsPending = 0;
             rowsWritten = 0L;
+            rowsSyncConfirmed = 0L;
             rowsDropped = 0L;
             oversizedRowsDropped = 0L;
 
@@ -186,7 +204,7 @@ public final class RawMeasurementsCsvLogger {
             openedWriter.write(RawMeasurementsFormatter.CSV_HEADER);
             openedWriter.newLine();
             openedWriter.flush();
-            openedOutput.getFD().sync();
+            syncOperation.sync(openedOutput);
 
             long now = SystemClock.elapsedRealtime();
             boolean notifyOpened;
@@ -353,12 +371,17 @@ public final class RawMeasurementsCsvLogger {
             }
             if (currentOutput != null) {
                 try {
-                    currentOutput.getFD().sync();
-                    synchronized (lock) { durabilityWarning = null; }
+                    syncOperation.sync(currentOutput);
+                    synchronized (lock) {
+                        if (token == generation) {
+                            rowsSyncConfirmed = rowsWritten;
+                            durabilityWarning = null;
+                        }
+                    }
                 } catch (Exception syncError) {
                     synchronized (lock) {
                         durabilityWarning = "Synchronisation disque non confirmée : "
-                                + syncError.getClass().getSimpleName();
+                                + StorageFailureClassifier.describe(syncError);
                     }
                 }
             }
@@ -438,13 +461,18 @@ public final class RawMeasurementsCsvLogger {
             if (currentWriter != null) currentWriter.flush();
             if (currentOutput != null) {
                 try {
-                    currentOutput.getFD().sync();
-                    synchronized (lock) { durabilityWarning = null; }
-                } catch (Exception syncError) {
+                    syncOperation.sync(currentOutput);
                     synchronized (lock) {
-                        durabilityWarning = "Synchronisation finale non confirmée : "
-                                + syncError.getClass().getSimpleName();
+                        if (token == generation) {
+                            rowsSyncConfirmed = rowsWritten;
+                            durabilityWarning = null;
+                        }
                     }
+                } catch (Exception syncError) {
+                    String warning = "Synchronisation finale non confirmée : "
+                            + StorageFailureClassifier.describe(syncError);
+                    synchronized (lock) { durabilityWarning = warning; }
+                    if (closeError == null) closeError = warning;
                 }
             }
         } catch (Exception error) {
@@ -467,6 +495,11 @@ public final class RawMeasurementsCsvLogger {
             ready = false;
             requested = false;
             closing = false;
+            if (rowsSyncConfirmed < rowsWritten && durabilityWarning == null) {
+                durabilityWarning = "Durabilité partielle : "
+                        + (rowsWritten - rowsSyncConfirmed)
+                        + " ligne(s) sérialisée(s) non couvertes par un sync confirmé";
+            }
             if (closeError != null) terminalError = closeError;
             stats = snapshotLocked();
             if (shutdownRequested) quitThread = thread;
@@ -500,7 +533,8 @@ public final class RawMeasurementsCsvLogger {
 
     private Snapshot snapshotLocked() {
         return new Snapshot(generation, opening, ready, closing, eventsReceived, rowsQueued,
-                rowsPending, rowsWritten, rowsDropped, oversizedRowsDropped, durabilityWarning);
+                rowsPending, rowsWritten, rowsSyncConfirmed, rowsDropped,
+                oversizedRowsDropped, durabilityWarning);
     }
 
     private void notifyUpdated() {
@@ -508,7 +542,7 @@ public final class RawMeasurementsCsvLogger {
     }
 
     private static String message(Exception error) {
-        return error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
+        return StorageFailureClassifier.withContext("Journal CSV GNSS", error);
     }
 
     private static void closeQuietly(BufferedWriter writer, FileOutputStream output) {

@@ -100,6 +100,9 @@ jobs:
       - name: Verify GPX durability and outbound export security
         run: python3 tools/verify_gpx_durability_security.py
 
+      - name: Verify storage failure classification and CSV durability telemetry
+        run: python3 tools/verify_storage_diagnostics.py
+
       - name: Verify atomic GNSS receiver DOP snapshot contract
         run: python3 tools/verify_tracking_receiver_dop_snapshot.py
 

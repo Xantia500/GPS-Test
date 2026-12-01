@@ -112,9 +112,12 @@ public final class GpxRecovery {
             return fail(Status.IO_ERROR, sourceName, checkpoint,
                     "Impossible de réserver un nom pour la copie récupérée.");
         } catch (Exception e) {
+            String detail = StorageFailureClassifier.classify(e) != StorageFailureClassifier.Kind.UNKNOWN
+                    ? StorageFailureClassifier.describe(e)
+                    : e.getClass().getSimpleName()
+                            + (e.getMessage() == null ? "" : ": " + e.getMessage());
             return fail(Status.IO_ERROR, sourceName, checkpoint,
-                    "Erreur de récupération ("+e.getClass().getSimpleName()
-                            +(e.getMessage()==null?"":": "+e.getMessage())+"). Le fichier original est conservé.");
+                    "Erreur de récupération (" + detail + "). Le fichier original est conservé.");
         } finally {
             if (temp != null && temp.exists()) temp.delete();
         }

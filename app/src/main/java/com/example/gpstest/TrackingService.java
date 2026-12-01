@@ -2021,8 +2021,8 @@ public class TrackingService extends Service {
             final File failedFile = file;
             if (failedFile != null) queueSegmentRegistration(segment);
             if (failedFile != null && isLatestCounterSegment(segment)) gpxFile = failedFile;
-            final String message = "Échec d'ouverture GPX : " + e.getClass().getSimpleName()
-                    + (e.getMessage() != null ? " — " + e.getMessage() : "");
+            final String message = StorageFailureClassifier.withContext(
+                    "Échec d'ouverture GPX", e);
             ui.post(() -> {
                 if (!isLatestCounterSegment(segment)) return;
                 if (failedFile != null) {
@@ -2143,8 +2143,7 @@ public class TrackingService extends Service {
                     segment.writeFailed = true;
                     written = false;
                     if (!segment.openFailed) {
-                        errorMessage = "Écriture GPX : " + e.getClass().getSimpleName()
-                                + (e.getMessage() != null ? " — " + e.getMessage() : "");
+                        errorMessage = StorageFailureClassifier.withContext("Écriture GPX", e);
                     }
                 }
 
@@ -2200,8 +2199,8 @@ public class TrackingService extends Service {
             segment.output.getFD().sync();
         } catch (java.io.IOException syncError) {
             segment.lastSyncElapsedMs = now; // éviter un fsync à chaque point si le FS refuse
-            reportSegmentDurability(segment, "Synchronisation stockage GPX non confirmée : "
-                    + syncError.getClass().getSimpleName());
+            reportSegmentDurability(segment, StorageFailureClassifier.withContext(
+                    "Synchronisation stockage GPX non confirmée", syncError));
             return;
         }
 
@@ -2319,7 +2318,7 @@ public class TrackingService extends Service {
                 }
             } catch (Exception e) {
                 segment.writeFailed = true;
-                reportSegmentGpxError(segment, "Flush GPX : " + e.getMessage());
+                reportSegmentGpxError(segment, StorageFailureClassifier.withContext("Flush GPX", e));
             }
         })) {
             state.setGpxDurabilityWarning("Vidage GPX demandé mais file d'écriture indisponible");
@@ -2505,8 +2504,7 @@ public class TrackingService extends Service {
             segment.writeFailed = true;
             segment.closed = true;
             segment.ioState.finishClose();
-            reportSegmentGpxError(segment, "Fermeture GPX : " + e.getClass().getSimpleName()
-                    + (e.getMessage() != null ? " — " + e.getMessage() : ""));
+            reportSegmentGpxError(segment, StorageFailureClassifier.withContext("Fermeture GPX", e));
             try { if (segment.output != null) segment.output.close(); } catch (Exception ignored) { }
         }
         if (closedCleanly && !segment.writeFailed && !segment.openFailed
@@ -2979,8 +2977,8 @@ public class TrackingService extends Service {
     private void updateRawLoggerState(RawMeasurementsCsvLogger.Snapshot snapshot) {
         if (snapshot == null) return;
         state.setRawCsvCounters(snapshot.eventsReceived, snapshot.rowsQueued,
-                snapshot.rowsPending, snapshot.rowsWritten, snapshot.rowsDropped,
-                snapshot.oversizedRowsDropped);
+                snapshot.rowsPending, snapshot.rowsWritten, snapshot.rowsSyncConfirmed,
+                snapshot.rowsDropped, snapshot.oversizedRowsDropped);
         state.setRawCsvDurabilityWarning(snapshot.durabilityWarning);
     }
 
@@ -3043,7 +3041,10 @@ public class TrackingService extends Service {
                     if (file != null) state.setRawCsvPath(file.getAbsolutePath());
                     updateRawLoggerState(snapshot);
                     if (error != null && !error.trim().isEmpty()) state.setRawCsvError(error);
-                    if (error != null && !error.trim().isEmpty()) {
+                    if (snapshot.durabilityWarning != null
+                            && !snapshot.durabilityWarning.trim().isEmpty() && file != null) {
+                        state.setRawCsvStatus("CSV fermé — durabilité non confirmée");
+                    } else if (error != null && !error.trim().isEmpty()) {
                         state.setRawCsvStatus("Erreur CSV : " + error);
                     } else {
                         state.setRawCsvStatus(file != null

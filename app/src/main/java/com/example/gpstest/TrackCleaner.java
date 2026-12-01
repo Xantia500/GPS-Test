@@ -206,8 +206,8 @@ public final class TrackCleaner {
             reservation = reserveSiblingFile(gpxFile);
         } catch (Exception e) {
             return new Outcome(false, null,
-                    "Impossible de réserver un nom de fichier nettoyé : "
-                            + e.getClass().getSimpleName(), report);
+                    StorageFailureClassifier.withContext(
+                            "Réservation du nom de fichier nettoyé impossible", e), report);
         }
 
         File temp = null;
@@ -250,8 +250,8 @@ public final class TrackCleaner {
             return new Outcome(false, null,
                     "Mémoire insuffisante pendant l'écriture ; l'original est intact", report);
         } catch (Exception e) {
-            return new Outcome(false, null, "Écriture/publication impossible : "
-                    + e.getClass().getSimpleName(), report);
+            return new Outcome(false, null, StorageFailureClassifier.withContext(
+                    "Écriture/publication du GPX nettoyé impossible", e), report);
         } finally {
             if (temp != null && temp.exists()) {
                 try { temp.delete(); } catch (RuntimeException ignored) { }

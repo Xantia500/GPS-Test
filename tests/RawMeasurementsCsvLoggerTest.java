@@ -20,6 +20,7 @@ public final class RawMeasurementsCsvLoggerTest {
             long firstGeneration = testPeriodicFlushWithoutFurtherEvents(new File(root, "idle-flush"));
             testBoundedQueueAndFinalCounters(new File(root, "bounded-queue"), firstGeneration);
             testOpenFailureReportedOnce(new File(root, "not-a-directory"));
+            testFinalSyncFailureIsNotReportedDurable(new File(root, "sync-failure"));
         } finally {
             deleteTree(root);
         }
@@ -81,6 +82,8 @@ public final class RawMeasurementsCsvLoggerTest {
         check(stats != null && stats.eventsReceived == 1, "un événement GNSS compté");
         check(stats != null && stats.rowsQueued == 2 && stats.rowsWritten == 2,
                 "deux lignes mises en file et sérialisées");
+        check(stats != null && stats.rowsSyncConfirmed == 2,
+                "les lignes finalisées sont couvertes par le sync final confirmé");
         check(stats != null && stats.rowsPending == 0 && stats.rowsDropped == 0,
                 "file vide et aucune ligne perdue après fermeture");
         List<String> all = Files.readAllLines(csv.get().toPath(), StandardCharsets.UTF_8);
@@ -158,11 +161,61 @@ public final class RawMeasurementsCsvLoggerTest {
         check(closed.await(10, TimeUnit.SECONDS), "fermeture après vidage de la file");
         RawMeasurementsCsvLogger.Snapshot stats = finalSnapshot.get();
         check(stats != null && stats.rowsWritten == 4096, "les 4096 lignes acceptées sont sérialisées");
+        check(stats != null && stats.rowsSyncConfirmed == 4096,
+                "le sync final confirme les 4096 lignes sérialisées");
         check(stats != null && stats.rowsPending == 0 && stats.rowsDropped == 5
                         && stats.oversizedRowsDropped == 1,
                 "aucun point en attente après finalisation, pertes explicites et classées");
         List<String> all = Files.readAllLines(csv.get().toPath(), StandardCharsets.UTF_8);
         check(all.size() == 4097, "le fichier contient l'en-tête et exactement 4096 lignes");
+        logger.shutdown();
+    }
+
+
+    private static void testFinalSyncFailureIsNotReportedDurable(File directory) throws Exception {
+        CountDownLatch opened = new CountDownLatch(1);
+        CountDownLatch closed = new CountDownLatch(1);
+        AtomicReference<File> csv = new AtomicReference<>();
+        AtomicReference<RawMeasurementsCsvLogger.Snapshot> finalSnapshot = new AtomicReference<>();
+        AtomicReference<String> finalError = new AtomicReference<>();
+        java.util.concurrent.atomic.AtomicInteger syncCalls = new java.util.concurrent.atomic.AtomicInteger();
+        RawMeasurementsCsvLogger logger = new RawMeasurementsCsvLogger(
+                new RawMeasurementsCsvLogger.Listener() {
+                    @Override public void onOpened(File file, RawMeasurementsCsvLogger.Snapshot snapshot) {
+                        csv.set(file);
+                        opened.countDown();
+                    }
+                    @Override public void onUpdated(RawMeasurementsCsvLogger.Snapshot snapshot) { }
+                    @Override public void onClosed(File file, RawMeasurementsCsvLogger.Snapshot snapshot,
+                            String error) {
+                        if (file != null) csv.set(file);
+                        finalSnapshot.set(snapshot);
+                        finalError.set(error);
+                        closed.countDown();
+                    }
+                }, output -> {
+                    if (syncCalls.incrementAndGet() == 1) output.getFD().sync();
+                    else throw new java.io.IOException("No space left on device");
+                });
+
+        check(logger.start(directory), "journal avec sync injecté démarré");
+        check(opened.await(5, TimeUnit.SECONDS), "en-tête initial synchronisé");
+        check(logger.enqueueEvent(java.util.Collections.singletonList("one-row")),
+                "ligne acceptée avant panne simulée du sync final");
+        logger.stop();
+        check(closed.await(5, TimeUnit.SECONDS), "finalisation retournée après panne de sync");
+        RawMeasurementsCsvLogger.Snapshot stats = finalSnapshot.get();
+        check(stats != null && stats.rowsWritten == 1L,
+                "ligne comptée comme sérialisée même si son sync échoue ensuite");
+        check(stats != null && stats.rowsSyncConfirmed == 0L,
+                "aucune ligne annoncée sync-confirmée après échec du sync final");
+        check(stats != null && stats.durabilityWarning != null
+                        && stats.durabilityWarning.contains("ENOSPC"),
+                "l'avertissement de durabilité classe le stockage plein");
+        check(finalError.get() != null && finalError.get().contains("ENOSPC"),
+                "le callback de fermeture signale le sync final non confirmé");
+        check(csv.get() != null && csv.get().isFile(),
+                "le fichier fermé reste disponible malgré la durabilité non confirmée");
         logger.shutdown();
     }
 

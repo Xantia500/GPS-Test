@@ -522,6 +522,7 @@ public final class TrackingState {
     private volatile long rawCsvRowsQueued = 0L;
     private volatile int rawCsvRowsPending = 0;
     private volatile long rawCsvRowsWritten = 0L;
+    private volatile long rawCsvRowsSyncConfirmed = 0L;
     private volatile long rawCsvRowsDropped = 0L;
     private volatile long rawCsvOversizedRowsDropped = 0L;
     private volatile String rawMeasurementsPreview = "";
@@ -673,7 +674,8 @@ public final class TrackingState {
             expertNmeaLinesTruncated = 0L;
             expertNmeaLinesEvicted = 0L;
         }
-        rawCsvEventsReceived = rawCsvRowsQueued = rawCsvRowsWritten = rawCsvRowsDropped = 0L;
+        rawCsvEventsReceived = rawCsvRowsQueued = rawCsvRowsWritten = rawCsvRowsSyncConfirmed
+                = rawCsvRowsDropped = 0L;
         rawCsvRowsPending = 0;
         rawCsvOversizedRowsDropped = 0L;
         nmeaGnsSummary = null;
@@ -1260,21 +1262,28 @@ public final class TrackingState {
     public long getRawCsvRowsQueued() { return rawCsvRowsQueued; }
     public int getRawCsvRowsPending() { return rawCsvRowsPending; }
     public long getRawCsvRowsWritten() { return rawCsvRowsWritten; }
+    public long getRawCsvRowsSyncConfirmed() { return rawCsvRowsSyncConfirmed; }
     public long getRawCsvRowsDropped() { return rawCsvRowsDropped; }
     public long getRawCsvOversizedRowsDropped() { return rawCsvOversizedRowsDropped; }
     public synchronized void setRawCsvCounters(long events, long queued, int pending,
-            long written, long dropped, long oversizedDropped) {
+            long written, long syncConfirmed, long dropped, long oversizedDropped) {
         rawCsvEventsReceived = Math.max(0L, events);
         rawCsvRowsQueued = Math.max(0L, queued);
         rawCsvRowsPending = Math.max(0, pending);
         rawCsvRowsWritten = Math.max(0L, written);
+        rawCsvRowsSyncConfirmed = Math.min(rawCsvRowsWritten, Math.max(0L, syncConfirmed));
         rawCsvRowsDropped = Math.max(0L, dropped);
         rawCsvOversizedRowsDropped = Math.max(0L, oversizedDropped);
+    }
+    /** Compatibilité : les anciennes publications ne prouvent aucun sync des lignes. */
+    public synchronized void setRawCsvCounters(long events, long queued, int pending,
+            long written, long dropped, long oversizedDropped) {
+        setRawCsvCounters(events, queued, pending, written, 0L, dropped, oversizedDropped);
     }
     /** Compatibilité pour les anciens appelants/test fixtures. */
     public synchronized void setRawCsvCounters(int events, int queued, int pending,
             int written, int dropped) {
-        setRawCsvCounters((long) events, queued, pending, written, dropped, 0L);
+        setRawCsvCounters((long) events, queued, pending, written, 0L, dropped, 0L);
     }
     public String getRawMeasurementsPreview() { return rawMeasurementsPreview; }
     public void setRawMeasurementsPreview(String v) {
