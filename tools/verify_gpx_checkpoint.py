@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import re
 import sys
 
 from verify_gpx_async_open import method_body, require
@@ -32,21 +33,39 @@ def main() -> int:
         append = method_body(service, "private void appendPoint(final GpxWriter.TrackPoint p)")
         sync = method_body(service, "private void syncSegmentAndCheckpoint(RecordingSegment segment)")
         register = method_body(service, "private void queueSegmentRegistration(final RecordingSegment segment)")
-        update = method_body(service, "private void queueSegmentCheckpoint(final RecordingSegment segment, final long length)")
+        update = method_body(service, "private void queueSegmentCheckpoint(")
         flush = method_body(service, "private void flushNow()")
         close = method_body(service, "private void closeSegmentOnIo(final RecordingSegment segment)")
         write = method_body(store, "public static boolean write(Context ctx, SessionJournal journal)")
         register_store = method_body(store, "public static boolean registerSegment(")
-        checkpoint_store = method_body(store, "public static boolean updateCheckpoint(")
+        checkpoint_store = method_body(store, "private static boolean updateCheckpointInternal(")
     except ValueError as error:
         print(f"ERREUR : {error}", file=sys.stderr)
         return 2
 
+    signature_match = re.search(
+        r"private\s+void\s+queueSegmentCheckpoint\s*\((.*?)\)\s*\{",
+        service,
+        flags=re.DOTALL,
+    )
+    if signature_match is None:
+        print("ERREUR : déclaration de queueSegmentCheckpoint introuvable", file=sys.stderr)
+        return 2
+    actual_parameters = re.sub(r"\s+", " ", signature_match.group(1)).strip()
+    expected_parameters = (
+        "final RecordingSegment segment, final long length, final String prefixSha256"
+    )
+    require(
+        actual_parameters == expected_parameters,
+        "queueSegmentCheckpoint reçoit segment, longueur durable et empreinte SHA-256",
+        failures,
+    )
+
     flush_pos = sync.find("segment.writer.flush()")
     fd_sync_pos = sync.find("segment.output.getFD().sync()")
     length_pos = sync.find("long length = segment.file.length()")
-    advance_pos = sync.find("segment.checkpoint.advance(segment.file.getName(), length)")
-    queue_pos = sync.find("queueSegmentCheckpoint(segment, length)")
+    advance_pos = sync.find("segment.checkpoint.advance(segment.file.getName(), length, prefixSha256)")
+    queue_pos = sync.find("queueSegmentCheckpoint(segment, length, prefixSha256)")
     require(flush_pos >= 0 and fd_sync_pos > flush_pos and length_pos > fd_sync_pos
             and advance_pos > length_pos and queue_pos > advance_pos,
             "flush → FileDescriptor.sync → file.length → avancement → journal respectent cet ordre", failures)
@@ -67,8 +86,9 @@ def main() -> int:
             and "segment.id" in register and "segment.sessionId" in register,
             "l'association au journal est protégée par session et génération", failures)
     require("SessionStore.updateCheckpoint" in update
-            and "segment.id" in update and "name" in update and "length" in update,
-            "l'offset n'est envoyé au journal qu'avec le fichier et la génération attendus", failures)
+            and "segment.id" in update and "name" in update and "length" in update
+            and "prefixSha256" in update,
+            "longueur et empreinte sont envoyées ensemble avec le fichier et la génération attendus", failures)
     require("journalSegment.checkpoint.snapshot()" in persist
             and "checkpoint.safeLengthBytes" in persist
             and "journalSegment.id" in persist,
@@ -76,23 +96,30 @@ def main() -> int:
     require("serviceDestroying && !stopRequested && serviceDestroyedWhileRecording" in persist
             and "serviceDestroyedWhileRecording = !stopRequested && state.isRecording()" in service,
             "une destruction non volontaire conserve l'indicateur d'enregistrement dans le snapshot final", failures)
-    require("FORMAT_VERSION = 5" in journal and '"segmentGeneration="' in journal
-            and 'case "segmentGeneration"' in journal,
-            "le format 5 persiste la génération tout en gardant le parseur historique", failures)
+    require("FORMAT_VERSION = 6" in journal and '"segmentGeneration="' in journal
+            and 'case "segmentGeneration"' in journal
+            and '"safePrefixSha256="' in journal
+            and '"checkpointIntegrity="' in journal
+            and "hasConsistentCheckpointIntegrityState()" in journal,
+            "le format 6 persiste génération, SHA-256 et statut d'intégrité explicite", failures)
     require("journal.segmentGeneration < current.segmentGeneration" in write
-            and "Math.max(journal.safeLengthBytes" in write,
-            "les snapshots retardés sont rejetés et les checkpoints d'un même fichier ne régressent pas", failures)
+            and "journal.safeLengthBytes < current.safeLengthBytes" in write
+            and "journal.setCheckpointAnchor(current.safePrefixSha256)" in write,
+            "les snapshots retardés ne font régresser ni offset ni ancre SHA-256 ni son marqueur", failures)
     require("current.segmentGeneration == segmentGeneration" in checkpoint_store
             and "current.file.equals(probe.file)" in checkpoint_store
             and "safeLengthBytes < current.safeLengthBytes" in checkpoint_store
             and "registry.advanceCheckpoint" in checkpoint_store
-            and "SessionJournal detached" in checkpoint_store,
-            "le store vérifie le segment courant et route les callbacks retardés vers le registre", failures)
+            and "SessionJournal detached" in checkpoint_store
+            and "!GpxPrefixDigestOutputStream.isSha256(sha256)" not in checkpoint_store,
+            "le store vérifie le segment courant, l'ancre et route les callbacks retardés vers le registre", failures)
     require("segmentGeneration < current.segmentGeneration" in register_store
-            and "current.safeLengthBytes = 0L" in register_store,
-            "l'ouverture d'un nouveau segment réinitialise son offset et bloque les anciens", failures)
-    require("byteLength <= 0L || byteLength < safeLengthBytes" in checkpoint,
-            "le modèle pur rejette les offsets nuls et décroissants", failures)
+            and "current.safeLengthBytes = 0L" in register_store
+            and 'current.setCheckpointAnchor("")' in register_store,
+            "l'ouverture d'un nouveau segment réinitialise offset, hash et marqueur, et bloque les anciens", failures)
+    require("byteLength <= 0L || byteLength < safeLengthBytes" in checkpoint
+            and "GpxPrefixDigestOutputStream.isSha256(sha256)" in checkpoint,
+            "le modèle pur rejette les offsets invalides et exige une empreinte canonique en production", failures)
     require("safeLengthBytes" in journal and "octets" in journal,
             "la notice décrit la taille sûre en octets, sans la confondre avec les points connus", failures)
 
