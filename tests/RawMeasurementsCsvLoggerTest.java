@@ -86,6 +86,20 @@ public final class RawMeasurementsCsvLoggerTest {
                 "les lignes finalisées sont couvertes par le sync final confirmé");
         check(stats != null && stats.rowsPending == 0 && stats.rowsDropped == 0,
                 "file vide et aucune ligne perdue après fermeture");
+        check(stats != null && stats.maxRowsPending >= 2
+                        && stats.maxRowsPending <= RawMeasurementsCsvLogger.MAX_PENDING_ROWS,
+                "pic de pression FIFO borné et conservé après fermeture");
+        check(stats != null && stats.lastQueueDelayNanos >= 0L
+                        && stats.maxQueueDelayNanos >= stats.lastQueueDelayNanos,
+                "attente réelle du worker mesurée avec une horloge monotone");
+        check(stats != null && stats.flushCount >= 2L
+                        && stats.lastFlushDurationNanos >= 0L
+                        && stats.maxFlushDurationNanos >= stats.lastFlushDurationNanos,
+                "durée et nombre des flushs exposés dans le snapshot final");
+        check(stats != null && stats.syncAttempts >= 2L && stats.syncFailures == 0L
+                        && stats.lastSyncDurationNanos >= 0L
+                        && stats.maxSyncDurationNanos >= stats.lastSyncDurationNanos,
+                "durée et résultat des syncs exposés sans échec simulé");
         List<String> all = Files.readAllLines(csv.get().toPath(), StandardCharsets.UTF_8);
         check(all.size() == 3 && all.get(0).equals(RawMeasurementsFormatter.CSV_HEADER),
                 "en-tête CSV + deux lignes conservés");
@@ -153,6 +167,8 @@ public final class RawMeasurementsCsvLoggerTest {
         for (int i = 0; i < 4100; i++) oversizedEvent.add("measurement-" + i);
         check(logger.enqueueEvent(oversizedEvent), "gros événement accepté avec limitation interne");
         check(logger.snapshot().rowsQueued == 4096, "file bornée à 4096 lignes en attente");
+        check(logger.snapshot().maxRowsPending == 4096,
+                "pic de file atteint le plafond exact lors de la mise en file réussie");
         check(logger.snapshot().rowsDropped == 5, "4 lignes de capacité et 1 ligne excessive sont comptées perdues");
         check(logger.snapshot().oversizedRowsDropped == 1,
                 "la ligne supérieure à 64 Kio est rejetée et diagnostiquée séparément");
@@ -212,6 +228,10 @@ public final class RawMeasurementsCsvLoggerTest {
         check(stats != null && stats.durabilityWarning != null
                         && stats.durabilityWarning.contains("ENOSPC"),
                 "l'avertissement de durabilité classe le stockage plein");
+        check(stats != null && stats.syncAttempts >= 2L && stats.syncFailures == 1L,
+                "échec de sync comptabilisé sans avancer les lignes confirmées");
+        check(stats != null && stats.lastSyncDurationNanos >= 0L,
+                "durée du sync échoué également mesurée");
         check(finalError.get() != null && finalError.get().contains("ENOSPC"),
                 "le callback de fermeture signale le sync final non confirmé");
         check(csv.get() != null && csv.get().isFile(),

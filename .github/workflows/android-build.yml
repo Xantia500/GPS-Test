@@ -73,6 +73,12 @@ jobs:
       - name: Verify durable GPX checkpoint contract
         run: python3 tools/verify_gpx_checkpoint.py
 
+      - name: Verify cryptographic SHA-256 GPX checkpoint anchors
+        run: python3 tools/verify_checkpoint_sha256.py
+
+      - name: Verify GPX digest performance and checkpoint cadence
+        run: python3 tools/verify_gpx_digest_performance.py
+
       - name: Verify interrupted GPX recovery contract
         run: python3 tools/verify_gpx_recovery.py
 
@@ -91,6 +97,9 @@ jobs:
       - name: Verify manual recovered GPX content and SAF snapshot
         run: python3 tools/verify_gpx_recovery_verification.py
 
+      - name: Verify cross-registry recovery integrity audit and redacted report export
+        run: python3 tools/verify_recovery_integrity_audit.py
+
       - name: Verify atomic GNSS position snapshot contract
         run: python3 tools/verify_tracking_position_snapshot.py
 
@@ -102,6 +111,12 @@ jobs:
 
       - name: Verify storage failure classification and CSV durability telemetry
         run: python3 tools/verify_storage_diagnostics.py
+
+      - name: Verify bounded map trace simplification and performance diagnostics
+        run: python3 tools/verify_map_trace_simplifier_budget.py
+
+      - name: Verify GNSS raw CSV worker performance diagnostics
+        run: python3 tools/verify_csv_worker_performance.py
 
       - name: Verify GPX segment lifecycle and crash recovery matrix
         run: python3 tools/verify_tracking_service_lifecycle.py

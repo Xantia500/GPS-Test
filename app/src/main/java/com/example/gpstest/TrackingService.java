@@ -166,10 +166,10 @@ public class TrackingService extends Service {
      * - flush + sync + close à chaque fermeture de segment.
      * Les sync sont exécutés sur ioFile, jamais sur le thread principal.
      */
-    private static final long FLUSH_EVERY_MS = 2_000L;
-    private static final long SYNC_EVERY_MS = 30_000L;
+    private static final long FLUSH_EVERY_MS = GpxCheckpointPolicy.FLUSH_INTERVAL_MS;
+    private static final long SYNC_EVERY_MS = GpxCheckpointPolicy.SYNC_INTERVAL_MS;
     /** Flush de secours même sans nouveau fix (perte de signal / immobilité). */
-    private static final long IDLE_FLUSH_INTERVAL_MS = 15_000L;
+    private static final long IDLE_FLUSH_INTERVAL_MS = GpxCheckpointPolicy.IDLE_FLUSH_INTERVAL_MS;
     private volatile long lastPeriodicGpxFlushElapsedMs = 0L;
     /** Une carte SD/fournisseur bloqué ne doit pas faire croître la file sans limite. */
     private static final int MAX_GPX_QUEUE_DEPTH = 120;
@@ -191,6 +191,7 @@ public class TrackingService extends Service {
         final Object ioLock = new Object();
         final GpxSegmentIoState ioState = new GpxSegmentIoState();
         volatile FileOutputStream output;
+        volatile GpxPrefixDigestOutputStream digestOutput;
         volatile BufferedWriter writer;
         volatile android.net.Uri document;
         volatile long lastFlushElapsedMs;
@@ -627,8 +628,8 @@ public class TrackingService extends Service {
             // et, toutes les 30 s, un sync lorsque le GNSS devient silencieux.
             long nowElapsed = android.os.SystemClock.elapsedRealtime();
             if (state.isRecording() && activeSegment != null
-                    && (lastPeriodicGpxFlushElapsedMs == 0L
-                        || nowElapsed - lastPeriodicGpxFlushElapsedMs >= IDLE_FLUSH_INTERVAL_MS)) {
+                    && GpxCheckpointPolicy.shouldIdleFlush(
+                            nowElapsed, lastPeriodicGpxFlushElapsedMs)) {
                 lastPeriodicGpxFlushElapsedMs = nowElapsed;
                 flushNow();
             }
@@ -1759,6 +1760,7 @@ public class TrackingService extends Service {
                     : (journalSegment == null && state.getLastGpxFile() != null
                         ? state.getLastGpxFile() : ""));
         final long safeLength = checkpoint != null ? checkpoint.safeLengthBytes : 0L;
+        final String safePrefixSha256 = checkpoint != null ? checkpoint.safePrefixSha256 : "";
         final long segmentGeneration = journalSegment != null
                 ? journalSegment.id : nextSegmentId;
         // onDestroy() remet state.recording à false pour l'interface après
@@ -1784,7 +1786,8 @@ public class TrackingService extends Service {
                 policy != null ? policy.id : 0,
                 journalFile,
                 safeLength,
-                segmentGeneration
+                segmentGeneration,
+                safePrefixSha256
         );
 
         // Le journal est écrit en interne via AtomicFile. Il reste dans une file
@@ -1967,8 +1970,13 @@ public class TrackingService extends Service {
                 // uniqueFile() réserve le nom avec createNewFile() (création
                 // exclusive). append=true évite toute troncature implicite.
                 output = new FileOutputStream(file, true);
+                GpxPrefixDigestOutputStream digestOutput = new GpxPrefixDigestOutputStream(output);
                 writer = new BufferedWriter(
-                        new OutputStreamWriter(output, StandardCharsets.UTF_8), 8192);
+                        new OutputStreamWriter(digestOutput, StandardCharsets.UTF_8), 8192);
+                segment.digestOutput = digestOutput;
+                if (isLatestCounterSegment(segment)) {
+                    state.setGpxDigestPerformanceSnapshot(digestOutput.performanceSnapshot());
+                }
                 writer.write(GpxWriter.header(segment.version, "GPS Test — trace", nowWallMs));
                 writer.flush();
 
@@ -2007,6 +2015,7 @@ public class TrackingService extends Service {
                     segment.checkpoint.register(file.getName());
                 }
                 segment.output = null;
+                segment.digestOutput = null;
                 segment.writer = null;
                 segment.ioState.markOpenFailed();
             }
@@ -2121,16 +2130,15 @@ public class TrackingService extends Service {
                         }
                         segment.writer.write(GpxWriter.pointXml(p, segment.version));
                         long now = android.os.SystemClock.elapsedRealtime();
-                        if (now - segment.lastFlushElapsedMs >= FLUSH_EVERY_MS) {
+                        written = true; // le point complet a été remis au writer
+                        if (GpxCheckpointPolicy.shouldSync(now, segment.lastSyncElapsedMs)) {
+                            // syncSegmentAndCheckpoint réalise déjà le flush :
+                            // ne pas vider deux fois le même buffer au jalon de 30 s.
+                            syncSegmentAndCheckpoint(segment);
+                        } else if (GpxCheckpointPolicy.shouldFlush(
+                                now, segment.lastFlushElapsedMs)) {
                             segment.writer.flush();
                             segment.lastFlushElapsedMs = now;
-                        }
-                        written = true; // le point complet a été remis au writer
-                        if (now - segment.lastSyncElapsedMs >= SYNC_EVERY_MS) {
-                            // Le helper ne publie la longueur qu'après flush +
-                            // succès de FileDescriptor.sync(). Il s'exécute
-                            // dans cette tâche FIFO, après l'écriture complète du point.
-                            syncSegmentAndCheckpoint(segment);
                         }
                     }
                 } catch (Exception e) {
@@ -2201,13 +2209,29 @@ public class TrackingService extends Service {
         }
 
         long length = segment.file.length();
-        if (!segment.checkpoint.advance(segment.file.getName(), length)) {
-            reportSegmentDurability(segment, "Checkpoint GPX non avancé : longueur incohérente ou fichier changé");
+        final String prefixSha256;
+        try {
+            if (segment.digestOutput == null) throw new java.io.IOException("Flux de calcul SHA-256 indisponible");
+            prefixSha256 = segment.digestOutput.snapshotSha256(segment.file, length);
+            if (isLatestCounterSegment(segment)) {
+                state.setGpxDigestPerformanceSnapshot(segment.digestOutput.performanceSnapshot());
+            }
+        } catch (java.io.IOException digestError) {
+            if (segment.digestOutput != null && isLatestCounterSegment(segment)) {
+                state.setGpxDigestPerformanceSnapshot(segment.digestOutput.performanceSnapshot());
+            }
+            segment.lastSyncElapsedMs = now;
+            reportSegmentDurability(segment, StorageFailureClassifier.withContext(
+                    "Ancre SHA-256 du checkpoint non confirmée", digestError));
+            return;
+        }
+        if (!segment.checkpoint.advance(segment.file.getName(), length, prefixSha256)) {
+            reportSegmentDurability(segment, "Checkpoint GPX non avancé : longueur ou empreinte incohérente");
             segment.lastSyncElapsedMs = now;
             return;
         }
         segment.lastSyncElapsedMs = now;
-        queueSegmentCheckpoint(segment, length);
+        queueSegmentCheckpoint(segment, length, prefixSha256);
         reportSegmentDurability(segment, null);
     }
 
@@ -2230,8 +2254,10 @@ public class TrackingService extends Service {
     }
 
     /** Publie uniquement un checkpoint du fichier et de la génération qui l'ont produit. */
-    private void queueSegmentCheckpoint(final RecordingSegment segment, final long length) {
-        if (segment == null || segment.file == null || length <= 0L) return;
+    private void queueSegmentCheckpoint(final RecordingSegment segment, final long length,
+                                        final String prefixSha256) {
+        if (segment == null || segment.file == null || length <= 0L
+                || !GpxPrefixDigestOutputStream.isSha256(prefixSha256)) return;
         final Handler meta = ioMeta;
         if (meta == null) return; // le snapshot de fermeture sur ioFile contient encore l'offset
         final String name = segment.file.getName();
@@ -2240,7 +2266,7 @@ public class TrackingService extends Service {
             // peut arriver après un nouveau START. SessionStore l'isole par
             // sessionId + génération + nom de fichier dans le registre R2C.
             if (!SessionStore.updateCheckpoint(TrackingService.this, segment.sessionId,
-                    segment.id, name, length)) {
+                    segment.id, name, length, prefixSha256)) {
                 android.util.Log.w("TrackingService", "Checkpoint GPX non inscrit (session/segment différent ou journal absent) : " + name);
                 if (isLatestCounterSegment(segment)) {
                     reportSegmentDurability(segment,
@@ -2256,14 +2282,15 @@ public class TrackingService extends Service {
 
     /** Retire le candidat de récupération après fermeture + sync du fichier complet. */
     private void queueSegmentRecoveryRemoval(final RecordingSegment segment,
-                                             final long finalLength) {
-        if (segment == null || segment.file == null || finalLength <= 0L) return;
+                                             final long finalLength, final String prefixSha256) {
+        if (segment == null || segment.file == null || finalLength <= 0L
+                || !GpxPrefixDigestOutputStream.isSha256(prefixSha256)) return;
         final Handler meta = ioMeta;
         if (meta == null) return; // conserver l'entrée est plus sûr qu'un clear non confirmé
         final String fileName = segment.file.getName();
         boolean queued = meta.post(() -> {
             SessionStore.clearRecoverySegment(TrackingService.this, segment.sessionId,
-                    segment.id, fileName, finalLength);
+                    segment.id, fileName, finalLength, prefixSha256);
         });
         if (!queued) {
             android.util.Log.w("TrackingService",
@@ -2304,7 +2331,7 @@ public class TrackingService extends Service {
                     if (!segment.ioState.isClosed() && !segment.ioState.hasOpenFailed()
                             && segment.ioState.canWrite() && segment.writer != null) {
                         long now = android.os.SystemClock.elapsedRealtime();
-                        if (now - segment.lastSyncElapsedMs >= SYNC_EVERY_MS) {
+                        if (GpxCheckpointPolicy.shouldSync(now, segment.lastSyncElapsedMs)) {
                             syncSegmentAndCheckpoint(segment);
                         } else {
                             segment.writer.flush();
@@ -2510,7 +2537,8 @@ public class TrackingService extends Service {
                     && segment.file.getName().equals(finalCheckpoint.fileName)
                     && finalCheckpoint.safeLengthBytes > 0L
                     && finalCheckpoint.safeLengthBytes == segment.file.length()) {
-                queueSegmentRecoveryRemoval(segment, finalCheckpoint.safeLengthBytes);
+                queueSegmentRecoveryRemoval(segment, finalCheckpoint.safeLengthBytes,
+                        finalCheckpoint.safePrefixSha256);
             }
         }
         if (segment.publishEnabled) {
@@ -2974,6 +3002,11 @@ public class TrackingService extends Service {
         state.setRawCsvCounters(snapshot.eventsReceived, snapshot.rowsQueued,
                 snapshot.rowsPending, snapshot.rowsWritten, snapshot.rowsSyncConfirmed,
                 snapshot.rowsDropped, snapshot.oversizedRowsDropped);
+        state.setRawCsvPerformanceMetrics(snapshot.maxRowsPending, snapshot.lastQueueDelayNanos,
+                snapshot.maxQueueDelayNanos, snapshot.flushCount,
+                snapshot.lastFlushDurationNanos, snapshot.maxFlushDurationNanos,
+                snapshot.syncAttempts, snapshot.syncFailures,
+                snapshot.lastSyncDurationNanos, snapshot.maxSyncDurationNanos);
         state.setRawCsvDurabilityWarning(snapshot.durabilityWarning);
     }
 

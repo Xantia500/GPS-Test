@@ -6,7 +6,9 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 JAVA = ROOT / "app/src/main/java/com/example/gpstest/MapActivity.java"
+BUDGET_JAVA = ROOT / "app/src/main/java/com/example/gpstest/MapTraceRenderBudget.java"
 source = JAVA.read_text(encoding="utf-8")
+budget_source = BUDGET_JAVA.read_text(encoding="utf-8")
 PASS = 0
 FAIL = 0
 
@@ -107,10 +109,25 @@ ok(bool(re.search(r"public\s+MapActivityViewModel\s*\(\s*\)", model)),
    "constructeur public sans argument pour la factory ViewModel")
 ok("private PreparedTrace preparedTrace;" in model and "private boolean followMe = true;" in model,
    "le ViewModel ne conserve que la trace préparée et le choix de suivi")
-ok("this.lines = immutableLines(lines);" in clean
-   and "Collections.unmodifiableList" in clean
-   and "new ArrayList<>(line)" in clean,
-   "les segments GPX retenus sont copiés puis protégés par des listes immuables")
+budget_clean = strip_comments(budget_source)
+compaction_match = re.search(
+    r"public\s+static\s+final\s+class\s+CompactionResult\s*\{",
+    budget_clean,
+)
+compaction_model = ""
+if compaction_match:
+    compaction_opening = budget_clean.find("{", compaction_match.start())
+    compaction_model = extract_block(budget_clean, compaction_opening) or ""
+ok(bool(compaction_model)
+   and "Collections.unmodifiableList(immutable)" in compaction_model
+   and "Collections.unmodifiableList(new ArrayList<>(line))" in compaction_model,
+   "CompactionResult publie une copie profonde immutable de chaque ligne et de l'enveloppe")
+ok("PreparedTrace(MapTraceRenderBudget.CompactionResult compactedLines," in clean
+   and "this.lines = compactedLines.lines;" in clean
+   and "immutableLines(" not in clean,
+   "PreparedTrace ne recopie pas les listes: il accepte uniquement le résultat immutable du budget")
+ok("MapTraceRenderBudget.compactOverlayLines(" in clean,
+   "les chemins vide et non vide construisent le contrat CompactionResult avant rétention")
 for forbidden in ("Context", "Activity", "View", "MapRenderer", "ExecutorService", "Handler"):
     ok(re.search(r"\b" + forbidden + r"\b", model) is None,
        f"aucune référence {forbidden} retenue par le ViewModel")

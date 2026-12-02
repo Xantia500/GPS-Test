@@ -521,10 +521,20 @@ public final class TrackingState {
     private volatile long rawCsvEventsReceived = 0L;
     private volatile long rawCsvRowsQueued = 0L;
     private volatile int rawCsvRowsPending = 0;
+    private volatile int rawCsvMaxRowsPending = 0;
     private volatile long rawCsvRowsWritten = 0L;
     private volatile long rawCsvRowsSyncConfirmed = 0L;
     private volatile long rawCsvRowsDropped = 0L;
     private volatile long rawCsvOversizedRowsDropped = 0L;
+    private volatile long rawCsvLastQueueDelayNanos = -1L;
+    private volatile long rawCsvMaxQueueDelayNanos = 0L;
+    private volatile long rawCsvFlushCount = 0L;
+    private volatile long rawCsvLastFlushDurationNanos = -1L;
+    private volatile long rawCsvMaxFlushDurationNanos = 0L;
+    private volatile long rawCsvSyncAttempts = 0L;
+    private volatile long rawCsvSyncFailures = 0L;
+    private volatile long rawCsvLastSyncDurationNanos = -1L;
+    private volatile long rawCsvMaxSyncDurationNanos = 0L;
     private volatile String rawMeasurementsPreview = "";
     private final List<String> expertNmeaLines = new ArrayList<>();
     private int expertNmeaCharacters = 0;
@@ -569,6 +579,9 @@ public final class TrackingState {
     private volatile String trackingNotice = null;
     /** Synchronisation physique GPX non confirmée : les points restent écrits/visibles. */
     private volatile String gpxDurabilityWarning = null;
+    /** Diagnostic SHA-256 du segment GPX courant/le plus récent, sans identité de fichier. */
+    private volatile GpxDigestPerformanceSnapshot gpxDigestPerformanceSnapshot =
+            GpxDigestPerformanceSnapshot.empty();
     /** Message d'information persistant (ex. « session précédente interrompue »).
      *  Distinct de gpxError : une erreur d'écriture est urgente, une notice
      *  d'historique ne l'est pas. Les mélanger finit par masquer l'un ou l'autre. */
@@ -658,6 +671,7 @@ public final class TrackingState {
         // son epoch ancien l'empêche alors de modifier les nouveaux compteurs.
         resetTrackCountersAndGetEpoch();
         gpxDurabilityWarning = null;
+        gpxDigestPerformanceSnapshot = GpxDigestPerformanceSnapshot.empty();
         trackingNotice = null;
         // L'instantané vide remet également hasAltitudeFix à false.
         modeReject = null;
@@ -677,7 +691,11 @@ public final class TrackingState {
         rawCsvEventsReceived = rawCsvRowsQueued = rawCsvRowsWritten = rawCsvRowsSyncConfirmed
                 = rawCsvRowsDropped = 0L;
         rawCsvRowsPending = 0;
+        rawCsvMaxRowsPending = 0;
         rawCsvOversizedRowsDropped = 0L;
+        rawCsvLastQueueDelayNanos = rawCsvLastFlushDurationNanos = rawCsvLastSyncDurationNanos = -1L;
+        rawCsvMaxQueueDelayNanos = rawCsvFlushCount = rawCsvMaxFlushDurationNanos = 0L;
+        rawCsvSyncAttempts = rawCsvSyncFailures = rawCsvMaxSyncDurationNanos = 0L;
         nmeaGnsSummary = null;
         nmeaGnsSummaryElapsedMs = 0L;
         nmeaGstSummary = null;
@@ -1261,10 +1279,35 @@ public final class TrackingState {
     public long getRawCsvEventsReceived() { return rawCsvEventsReceived; }
     public long getRawCsvRowsQueued() { return rawCsvRowsQueued; }
     public int getRawCsvRowsPending() { return rawCsvRowsPending; }
+    public int getRawCsvMaxRowsPending() { return rawCsvMaxRowsPending; }
     public long getRawCsvRowsWritten() { return rawCsvRowsWritten; }
     public long getRawCsvRowsSyncConfirmed() { return rawCsvRowsSyncConfirmed; }
     public long getRawCsvRowsDropped() { return rawCsvRowsDropped; }
     public long getRawCsvOversizedRowsDropped() { return rawCsvOversizedRowsDropped; }
+    public long getRawCsvLastQueueDelayNanos() { return rawCsvLastQueueDelayNanos; }
+    public long getRawCsvMaxQueueDelayNanos() { return rawCsvMaxQueueDelayNanos; }
+    public long getRawCsvFlushCount() { return rawCsvFlushCount; }
+    public long getRawCsvLastFlushDurationNanos() { return rawCsvLastFlushDurationNanos; }
+    public long getRawCsvMaxFlushDurationNanos() { return rawCsvMaxFlushDurationNanos; }
+    public long getRawCsvSyncAttempts() { return rawCsvSyncAttempts; }
+    public long getRawCsvSyncFailures() { return rawCsvSyncFailures; }
+    public long getRawCsvLastSyncDurationNanos() { return rawCsvLastSyncDurationNanos; }
+    public long getRawCsvMaxSyncDurationNanos() { return rawCsvMaxSyncDurationNanos; }
+    public synchronized void setRawCsvPerformanceMetrics(int maxRowsPending,
+            long lastQueueDelayNanos, long maxQueueDelayNanos, long flushCount, long lastFlushDurationNanos,
+            long maxFlushDurationNanos, long syncAttempts, long syncFailures,
+            long lastSyncDurationNanos, long maxSyncDurationNanos) {
+        rawCsvMaxRowsPending = Math.max(0, Math.min(RawMeasurementsCsvLogger.MAX_PENDING_ROWS, maxRowsPending));
+        rawCsvLastQueueDelayNanos = Math.max(-1L, lastQueueDelayNanos);
+        rawCsvMaxQueueDelayNanos = Math.max(0L, maxQueueDelayNanos);
+        rawCsvFlushCount = Math.max(0L, flushCount);
+        rawCsvLastFlushDurationNanos = Math.max(-1L, lastFlushDurationNanos);
+        rawCsvMaxFlushDurationNanos = Math.max(0L, maxFlushDurationNanos);
+        rawCsvSyncAttempts = Math.max(0L, syncAttempts);
+        rawCsvSyncFailures = Math.min(rawCsvSyncAttempts, Math.max(0L, syncFailures));
+        rawCsvLastSyncDurationNanos = Math.max(-1L, lastSyncDurationNanos);
+        rawCsvMaxSyncDurationNanos = Math.max(0L, maxSyncDurationNanos);
+    }
     public synchronized void setRawCsvCounters(long events, long queued, int pending,
             long written, long syncConfirmed, long dropped, long oversizedDropped) {
         rawCsvEventsReceived = Math.max(0L, events);
@@ -1362,6 +1405,13 @@ public final class TrackingState {
     public void setTrackingNotice(String v) { this.trackingNotice = v; }
     public String getGpxDurabilityWarning() { return gpxDurabilityWarning; }
     public void setGpxDurabilityWarning(String v) { this.gpxDurabilityWarning = v; }
+    public GpxDigestPerformanceSnapshot snapshotGpxDigestPerformance() {
+        return gpxDigestPerformanceSnapshot;
+    }
+    public void setGpxDigestPerformanceSnapshot(GpxDigestPerformanceSnapshot snapshot) {
+        gpxDigestPerformanceSnapshot = snapshot == null
+                ? GpxDigestPerformanceSnapshot.empty() : snapshot;
+    }
     public String getSessionNotice() { return sessionNotice; }
     public void setSessionNotice(String v) { this.sessionNotice = v; }
 

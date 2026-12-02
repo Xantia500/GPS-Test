@@ -52,8 +52,10 @@ def main() -> int:
 
     require("rowsSyncConfirmed" in logger
             and "rowsSyncConfirmed = rowsWritten" in logger
-            and "syncOperation.sync(currentOutput)" in logger,
-            "le compteur sync-confirmé n'avance qu'après le succès de la primitive sync")
+            and "private void syncMeasured" in logger
+            and "syncOperation.sync(targetOutput)" in logger
+            and "syncMeasured(token, currentOutput)" in logger,
+            "le compteur sync-confirmé n'avance qu'après le succès du helper sync instrumenté")
     require("rowsSyncConfirmed < rowsWritten" in logger
             and "Durabilité partielle" in logger,
             "les lignes postérieures au dernier sync sont signalées comme non confirmées")

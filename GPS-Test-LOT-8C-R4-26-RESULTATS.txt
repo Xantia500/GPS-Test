@@ -1,0 +1,56 @@
+GPS-Test — LOT 8C-R4.26 / MAJ37 — Résultats du 2 décembre 2026
+
+Base exacte
+-----------
+R4.25 / MAJ36 — GPS-Test-LOT-8C-R4-25-PROJET-COMPLET-2026-12-02.zip
+SHA-256 : 3b0593e6c59512a4295e088e23071d3b5322d2caeb187c0b4e5d40a3e639306f
+Compilation Android R4.25 : non explicitement confirmée dans cette conversation.
+
+Banc JVM
+--------
+Commande : bash tools/run_jvm_tests.sh
+Résultat : 72 suites / 2 832 assertions / 0 échec.
+
+Vérificateurs statiques
+-----------------------
+33 scripts tools/verify_*.py exécutés individuellement en trois groupes : 33/33 réussis.
+verify_map_trace_simplifier_budget.py : 33/33.
+verify_map_activity_viewmodel.py : 26/26.
+verify_csv_worker_performance.py : 19/19.
+python3 -m py_compile tools/*.py : réussi.
+
+Workflow CI
+-----------
+YAML parsé avec succès ; jobs android et gpx-xsd reconnus.
+Garde du budget cartographique et du worker CSV présentes.
+Aucun Gradle, assembleDebug, lintDebug, émulateur, ADB ou appareil lancé.
+
+Audits
+------
+Android : 23 XML / 111 sources Java.
+Cartographie : 135 fichiers ; aucun moteur raster/osmdroid actif.
+UI/accessibilité : 113 contrôles.
+
+Benchmark JVM indicatif (OpenJDK 21, 2 échauffements, médiane de 5 mesures)
+--------------------------------------------------------------------------
+Zigzag 4 000 : médiane 1,94 ms ; 64 000 évaluations DP ; 3 000 fallback ; sortie 1 999.
+Régulière 4 000 : médiane 0,96 ms ; 44 292 évaluations DP ; pas de fallback ; sortie 789.
+Zigzag 8 000 : médiane 2,49 ms ; 128 000 évaluations DP ; 7 000 fallback ; sortie 1 999.
+Régulière 8 000 : médiane 2,10 ms ; 90 479 évaluations DP ; pas de fallback ; sortie 814.
+Zigzag 12 000 : médiane 2,60 ms ; 192 000 évaluations DP ; 11 000 fallback ; sortie 1 999.
+Régulière 12 000 : médiane 1,73 ms ; 136 464 évaluations DP ; pas de fallback ; sortie 813.
+Zigzag 20 000 : médiane 3,19 ms ; 320 000 évaluations DP ; 19 000 fallback ; sortie 1 999.
+Régulière 20 000 : médiane 2,22 ms ; 228 604 évaluations DP ; pas de fallback ; sortie 815.
+Ces mesures sont des mesures hôte JVM et ne représentent pas Android/OEM, batterie ou stockage réel.
+
+Diff code par rapport au projet R4.25
+-------------------------------------
+7 fichiers ajoutés, 13 fichiers modifiés, aucune suppression.
+README et 4 documents/résultats de livraison ajoutés ou mis à jour ensuite.
+Le correctif minimal reconstitue exactement le projet complet depuis l'archive R4.25.
+
+Validation restante
+-------------------
+Compilation Android R4.26 et Android Lint à confirmer par l'utilisateur via GitHub Actions.
+Essais téléphone/OEM, consommation batterie, stockage lent/saturé et longues sessions non exécutés.
+Ne pas ajuster les cadences 2 s / 30 s / 15 s à partir du seul benchmark JVM.

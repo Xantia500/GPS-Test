@@ -5,6 +5,10 @@ import java.util.List;
 
 public final class MapTraceSegmenterTest {
     private static int passed, failed;
+    private static boolean isImmutable(List<?> list) {
+        try { list.clear(); return false; }
+        catch (UnsupportedOperationException expected) { return true; }
+    }
     private static void check(String label, boolean value) {
         if (value) passed++; else failed++;
         System.out.println((value ? "  OK   " : "  FAIL ") + label);
@@ -44,6 +48,38 @@ public final class MapTraceSegmenterTest {
         check("une trace normale reste un seul segment", normal.size() == 1 && normal.get(0).size() == 3);
         check("moins de deux points n'engendre pas de ligne", MapTraceSegmenter.splitAtAntimeridian(
                 Arrays.asList(new MapPoint(0, 0))).isEmpty());
+
+        java.util.ArrayList<MapPoint> pathological = new java.util.ArrayList<>();
+        for (int i = 0; i < 10_000; i++) {
+            pathological.add(new MapPoint(10.0 + i * 0.00001, (i & 1) == 0 ? 179.0 : -179.0));
+        }
+        MapTraceSegmenter.Result bounded =
+                MapTraceSegmenter.splitAtAntimeridianBounded(pathological, 10);
+        check("un tracé avec 10 000 franchissements limite immédiatement les overlays à dix",
+                bounded.segments.size() == 10 && bounded.truncated);
+        check("le découpeur s'arrête dès le plafond au lieu de parcourir les 10 000 points",
+                bounded.processedPoints < 20 && bounded.processedPoints < pathological.size());
+        check("les lignes conservées par le découpeur borné sont immuables",
+                isImmutable(bounded.segments) && isImmutable(bounded.segments.get(0)));
+        java.util.ArrayList<MapPoint> mutableNormalSource = new java.util.ArrayList<>(normal.get(0));
+        MapTraceSegmenter.Result normalOwned =
+                MapTraceSegmenter.splitAtAntimeridianBounded(mutableNormalSource, 4);
+        int retainedLineSize = normalOwned.segments.isEmpty() ? 0 : normalOwned.segments.get(0).size();
+        mutableNormalSource.clear();
+        check("le résultat du découpeur ne dépend pas de la structure de la liste source",
+                normalOwned.segments.size() == 1
+                        && normalOwned.segments.get(0).size() == retainedLineSize
+                        && retainedLineSize == normal.get(0).size());
+
+        MapTraceSegmenter.Result noCrossing = MapTraceSegmenter.splitAtAntimeridianBounded(normal.get(0), 1);
+        check("une ligne sans croisement reste complète sous un plafond d'un overlay",
+                noCrossing.segments.size() == 1 && !noCrossing.truncated
+                        && noCrossing.segments.get(0).size() == normal.get(0).size());
+        MapTraceSegmenter.Result zeroBudget =
+                MapTraceSegmenter.splitAtAntimeridianBounded(line, 0);
+        check("un budget nul renvoie une troncature explicite sans construire de ligne",
+                zeroBudget.segments.isEmpty() && zeroBudget.truncated
+                        && zeroBudget.processedPoints == 0);
         System.out.println("RESULTAT : " + passed + " réussis, " + failed + " échoués");
         if (failed > 0) throw new AssertionError(failed + " échec(s)");
     }

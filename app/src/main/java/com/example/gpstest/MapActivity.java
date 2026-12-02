@@ -127,30 +127,38 @@ public class MapActivity extends AppCompatActivity {
         final String trackName;
         final int sourcePoints, renderedPoints;
         final int renderedSegments;
+        final long simplificationEvaluations;
+        final long simplificationDurationNanos;
+        final int simplificationFallbackSegments;
+        final int renderBudgetStride;
+        final boolean renderBudgetCompacted;
+        final int truncatedRenderSourceSegments;
         final GpxParser.Summary summary;
         final double minLat, maxLat, west, east, centerLon;
         final boolean pointLike;
-        PreparedTrace(List<List<MapPoint>> lines, MapPoint lastPoint, String trackName,
+        PreparedTrace(MapTraceRenderBudget.CompactionResult compactedLines,
+                      MapPoint lastPoint, String trackName,
                       int sourcePoints, int renderedPoints, int renderedSegments,
                       GpxParser.Summary summary, double minLat, double maxLat,
-                      double west, double east, double centerLon, boolean pointLike) {
-            this.lines = immutableLines(lines);
+                      double west, double east, double centerLon, boolean pointLike,
+                      long simplificationEvaluations, long simplificationDurationNanos,
+                      int simplificationFallbackSegments, int renderBudgetStride,
+                      boolean renderBudgetCompacted, int truncatedRenderSourceSegments) {
+            if (compactedLines == null) throw new IllegalArgumentException("Lignes cartographiques absentes");
+            this.lines = compactedLines.lines;
             this.lastPoint = lastPoint; this.trackName = trackName;
             this.sourcePoints = sourcePoints; this.renderedPoints = renderedPoints;
             this.renderedSegments = renderedSegments; this.summary = summary;
+            this.simplificationEvaluations = Math.max(0L, simplificationEvaluations);
+            this.simplificationDurationNanos = Math.max(0L, simplificationDurationNanos);
+            this.simplificationFallbackSegments = Math.max(0, simplificationFallbackSegments);
+            this.renderBudgetStride = Math.max(1, renderBudgetStride);
+            this.renderBudgetCompacted = renderBudgetCompacted;
+            this.truncatedRenderSourceSegments = Math.max(0, truncatedRenderSourceSegments);
             this.minLat = minLat; this.maxLat = maxLat; this.west = west; this.east = east;
             this.centerLon = centerLon; this.pointLike = pointLike;
         }
 
-        private static List<List<MapPoint>> immutableLines(List<List<MapPoint>> source) {
-            if (source == null || source.isEmpty()) return Collections.emptyList();
-            List<List<MapPoint>> copy = new ArrayList<>(source.size());
-            for (List<MapPoint> line : source) {
-                copy.add(line == null ? null
-                        : Collections.unmodifiableList(new ArrayList<>(line)));
-            }
-            return Collections.unmodifiableList(copy);
-        }
     }
 
     /**
@@ -758,13 +766,30 @@ public class MapActivity extends AppCompatActivity {
                                        int generation) {
         checkImportCancellation(cancellation);
         if (res.points == null || res.points.isEmpty()) {
-            return new PreparedTrace(new ArrayList<>(), null, res.trackName, 0, 0, 0,
-                    GpxParser.summarize(res.points), 0, 0, 0, 0, 0, true);
+            return new PreparedTrace(MapTraceRenderBudget.compactOverlayLines(
+                    Collections.emptyList(), MAX_MAP_RENDER_POINTS, MAX_MAP_RENDER_SEGMENTS),
+                    null, res.trackName, 0, 0, 0,
+                    GpxParser.summarize(res.points), 0, 0, 0, 0, 0, true,
+                    0L, 0L, 0, 1, false, 0);
         }
         final int total = res.points.size();
-        int stride = Math.max(1, (total + MAX_MAP_RENDER_POINTS - 1) / MAX_MAP_RENDER_POINTS);
+        int sourceSegmentCount = 0;
+        int previousSegmentId = 0;
+        for (int i = 0; i < total; i++) {
+            if ((i & 4095) == 0) checkImportCancellation(cancellation);
+            int segmentId = res.points.get(i).segment;
+            if (i == 0 || segmentId != previousSegmentId) sourceSegmentCount++;
+            previousSegmentId = segmentId;
+        }
+        MapTraceRenderBudget.Plan renderBudget = MapTraceRenderBudget.calculate(
+                total, sourceSegmentCount, MAX_MAP_RENDER_POINTS, MAX_MAP_RENDER_SEGMENTS);
+        int stride = renderBudget.stride;
         List<List<MapPoint>> lines = new ArrayList<>();
         int renderedCount = 0;
+        long simplificationEvaluations = 0L;
+        long simplificationDurationNanos = 0L;
+        int simplificationFallbackSegments = 0;
+        int truncatedRenderSourceSegments = 0;
         int from = 0;
         while (from < total) {
             int to = from + 1;
@@ -774,7 +799,9 @@ public class MapActivity extends AppCompatActivity {
                 to++;
             }
             if (lines.size() < MAX_MAP_RENDER_SEGMENTS) {
-                List<MapPoint> rendered = new ArrayList<>(Math.min(to - from, MAX_MAP_RENDER_POINTS));
+                long expectedSamples = ((long) (to - from) + stride - 1L) / stride + 1L;
+                List<MapPoint> rendered = new ArrayList<>((int) Math.min(
+                        Math.min((long) to - from, MAX_MAP_RENDER_POINTS), expectedSamples));
                 for (int i = from; i < to; i++) {
                     if ((i & 4095) == 0) {
                         checkImportCancellation(cancellation);
@@ -787,23 +814,37 @@ public class MapActivity extends AppCompatActivity {
                     }
                 }
                 if (rendered.size() >= 2) {
-                    rendered = new ArrayList<>(MapTraceSimplifier.simplify(
-                            rendered, 3.0, MAX_MAP_RENDER_POINTS));
+                    long simplifyStartedNanos = System.nanoTime();
+                    MapTraceSimplifier.Result simplified = MapTraceSimplifier.simplifyDetailed(
+                            rendered, 3.0, MAX_MAP_RENDER_POINTS);
+                    long simplifyElapsed = System.nanoTime() - simplifyStartedNanos;
+                    long safeElapsed = Math.max(0L, simplifyElapsed);
+                    simplificationDurationNanos = simplificationDurationNanos > Long.MAX_VALUE - safeElapsed
+                            ? Long.MAX_VALUE : simplificationDurationNanos + safeElapsed;
+                    long evaluations = simplified.totalDistanceEvaluations();
+                    simplificationEvaluations = simplificationEvaluations > Long.MAX_VALUE - evaluations
+                            ? Long.MAX_VALUE : simplificationEvaluations + evaluations;
+                    if (simplified.boundedFallbackUsed) simplificationFallbackSegments++;
+                    rendered = simplified.points;
                     // Une trace qui traverse +/-180° doit être coupée au bord
                     // du monde, avec des points d'intersection interpolés :
                     // aucune ligne ne traverse artificiellement toute la carte.
-                    List<List<MapPoint>> split = MapTraceSegmenter.splitAtAntimeridian(rendered);
-                    boolean addedAny = false;
-                    for (List<MapPoint> part : split) {
-                        if (lines.size() >= MAX_MAP_RENDER_SEGMENTS) break;
-                        lines.add(part);
-                        addedAny = true;
-                    }
-                    if (addedAny) renderedCount += rendered.size(); // Sans compter les intersections synthétiques.
+                    MapTraceSegmenter.Result split = MapTraceSegmenter.splitAtAntimeridianBounded(
+                            rendered, MAX_MAP_RENDER_SEGMENTS - lines.size());
+                    for (List<MapPoint> part : split.segments) lines.add(part);
+                    if (split.truncated) truncatedRenderSourceSegments++;
                 }
             }
             from = to;
         }
+        // Les intersections synthétiques de l'antiméridien augmentent le nombre
+        // de sommets après l'échantillonnage source. Appliquer le budget global
+        // une seconde fois seulement si ces ajouts dépassent le plafond UI.
+        MapTraceRenderBudget.CompactionResult overlayBudget =
+                MapTraceRenderBudget.compactOverlayLines(
+                        lines, MAX_MAP_RENDER_POINTS, MAX_MAP_RENDER_SEGMENTS);
+        renderedCount = overlayBudget.renderedPoints;
+
         double minLat = 90, maxLat = -90;
         double[] longitudes = new double[total];
         for (int i = 0; i < total; i++) {
@@ -838,9 +879,12 @@ public class MapActivity extends AppCompatActivity {
         while (centerLon < -180) centerLon += 360;
         boolean pointLike = (maxLat - minLat) < 1e-6 && (east - west) < 1e-6;
         GpxParser.Point last = res.points.get(total - 1);
-        return new PreparedTrace(lines, new MapPoint(last.lat, last.lon), res.trackName,
-                total, renderedCount, lines.size(), GpxParser.summarize(res.points),
-                minLat, maxLat, west, east, centerLon, pointLike);
+        return new PreparedTrace(overlayBudget, new MapPoint(last.lat, last.lon), res.trackName,
+                total, renderedCount, overlayBudget.lines.size(), GpxParser.summarize(res.points),
+                minLat, maxLat, west, east, centerLon, pointLike,
+                simplificationEvaluations, simplificationDurationNanos,
+                simplificationFallbackSegments, overlayBudget.stride,
+                overlayBudget.compacted, truncatedRenderSourceSegments);
     }
 
     private static void checkImportCancellation(AtomicBoolean cancellation) {
@@ -879,7 +923,20 @@ public class MapActivity extends AppCompatActivity {
                         + (trace.renderedPoints < trace.sourcePoints
                             ? " · affichage simplifié (" + trace.renderedPoints + "/"
                                 + trace.sourcePoints + " points, " + trace.renderedSegments
-                                + " segments dessinés)" : "")));
+                                + " segments dessinés)" : "")
+                        + (trace.simplificationEvaluations > 0L
+                            ? " · préparation carto "
+                                + String.format(Locale.ROOT, "%.1f ms",
+                                        trace.simplificationDurationNanos / 1_000_000.0)
+                                + " · " + trace.simplificationEvaluations + " évaluations"
+                                + (trace.simplificationFallbackSegments > 0
+                                    ? " · repli borné sur " + trace.simplificationFallbackSegments + " segment(s)" : "")
+                            : "")
+                        + (trace.renderBudgetCompacted
+                            ? " · budget global de rendu appliqué (pas " + trace.renderBudgetStride + ")" : "")
+                        + (trace.truncatedRenderSourceSegments > 0
+                            ? " · limite de segments de rendu atteinte sur "
+                                + trace.truncatedRenderSourceSegments + " segment(s) source" : "")));
     }
 
     /** « 1 h 23 min », « 12 min 05 s », « 45 s ». */

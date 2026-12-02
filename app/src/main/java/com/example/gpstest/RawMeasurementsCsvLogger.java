@@ -61,34 +61,58 @@ public final class RawMeasurementsCsvLogger {
         public final long eventsReceived;
         public final long rowsQueued;
         public final int rowsPending;
+        /** Maximum de lignes en attente observé pendant cette génération CSV. */
+        public final int maxRowsPending;
         /** Lignes remises entièrement au BufferedWriter, pas nécessairement synchronisées. */
         public final long rowsWritten;
         /** Lignes couvertes par le dernier FileDescriptor.sync() confirmé. */
         public final long rowsSyncConfirmed;
         public final long rowsDropped;
         public final long oversizedRowsDropped;
+        public final long lastQueueDelayNanos;
+        public final long maxQueueDelayNanos;
+        public final long flushCount;
+        public final long lastFlushDurationNanos;
+        public final long maxFlushDurationNanos;
+        public final long syncAttempts;
+        public final long syncFailures;
+        public final long lastSyncDurationNanos;
+        public final long maxSyncDurationNanos;
         public final String durabilityWarning;
 
         private Snapshot(long generation, boolean opening, boolean ready, boolean closing,
-                long eventsReceived, long rowsQueued, int rowsPending,
+                long eventsReceived, long rowsQueued, int rowsPending, int maxRowsPending,
                 long rowsWritten, long rowsSyncConfirmed, long rowsDropped,
-                long oversizedRowsDropped, String durabilityWarning) {
+                long oversizedRowsDropped, long lastQueueDelayNanos, long maxQueueDelayNanos,
+                long flushCount, long lastFlushDurationNanos, long maxFlushDurationNanos,
+                long syncAttempts, long syncFailures, long lastSyncDurationNanos,
+                long maxSyncDurationNanos, String durabilityWarning) {
             this.generation = generation;
             this.opening = opening;
             this.ready = ready;
             this.closing = closing;
             this.eventsReceived = eventsReceived;
             this.rowsQueued = rowsQueued;
-            this.rowsPending = rowsPending;
+            this.rowsPending = Math.max(0, rowsPending);
+            this.maxRowsPending = Math.max(this.rowsPending, Math.max(0, maxRowsPending));
             this.rowsWritten = rowsWritten;
             this.rowsSyncConfirmed = rowsSyncConfirmed;
             this.rowsDropped = rowsDropped;
             this.oversizedRowsDropped = oversizedRowsDropped;
+            this.lastQueueDelayNanos = Math.max(-1L, lastQueueDelayNanos);
+            this.maxQueueDelayNanos = Math.max(0L, maxQueueDelayNanos);
+            this.flushCount = Math.max(0L, flushCount);
+            this.lastFlushDurationNanos = Math.max(-1L, lastFlushDurationNanos);
+            this.maxFlushDurationNanos = Math.max(0L, maxFlushDurationNanos);
+            this.syncAttempts = Math.max(0L, syncAttempts);
+            this.syncFailures = Math.max(0L, syncFailures);
+            this.lastSyncDurationNanos = Math.max(-1L, lastSyncDurationNanos);
+            this.maxSyncDurationNanos = Math.max(0L, maxSyncDurationNanos);
             this.durabilityWarning = durabilityWarning;
         }
     }
 
-    private static final int MAX_PENDING_ROWS = 4096;
+    public static final int MAX_PENDING_ROWS = 4096;
     /** Une ligne anormale ne doit pas faire gonfler le heap ni bloquer le worker disque. */
     public static final int MAX_ROW_CHARACTERS = 65_536;
     private static final int BUFFER_SIZE = 32 * 1024;
@@ -116,10 +140,20 @@ public final class RawMeasurementsCsvLogger {
     private long eventsReceived;
     private long rowsQueued;
     private int rowsPending;
+    private int maxRowsPending;
     private long rowsWritten;
     private long rowsSyncConfirmed;
     private long rowsDropped;
     private long oversizedRowsDropped;
+    private long lastQueueDelayNanos = -1L;
+    private long maxQueueDelayNanos;
+    private long flushCount;
+    private long lastFlushDurationNanos = -1L;
+    private long maxFlushDurationNanos;
+    private long syncAttempts;
+    private long syncFailures;
+    private long lastSyncDurationNanos = -1L;
+    private long maxSyncDurationNanos;
     private String durabilityWarning;
     private String terminalError;
 
@@ -156,10 +190,20 @@ public final class RawMeasurementsCsvLogger {
             eventsReceived = 0L;
             rowsQueued = 0L;
             rowsPending = 0;
+            maxRowsPending = 0;
             rowsWritten = 0L;
             rowsSyncConfirmed = 0L;
             rowsDropped = 0L;
             oversizedRowsDropped = 0L;
+            lastQueueDelayNanos = -1L;
+            maxQueueDelayNanos = 0L;
+            flushCount = 0L;
+            lastFlushDurationNanos = -1L;
+            maxFlushDurationNanos = 0L;
+            syncAttempts = 0L;
+            syncFailures = 0L;
+            lastSyncDurationNanos = -1L;
+            maxSyncDurationNanos = 0L;
 
             if (!worker.post(() -> openFile(token, directory))) {
                 requested = false;
@@ -203,8 +247,8 @@ public final class RawMeasurementsCsvLogger {
                     new OutputStreamWriter(openedOutput, StandardCharsets.UTF_8), BUFFER_SIZE);
             openedWriter.write(RawMeasurementsFormatter.CSV_HEADER);
             openedWriter.newLine();
-            openedWriter.flush();
-            syncOperation.sync(openedOutput);
+            flushMeasured(token, openedWriter);
+            syncMeasured(token, openedOutput);
 
             long now = SystemClock.elapsedRealtime();
             boolean notifyOpened;
@@ -278,9 +322,12 @@ public final class RawMeasurementsCsvLogger {
             if (acceptedCount > 0) {
                 final List<String> acceptedRows = new ArrayList<>(safeRows.subList(0, acceptedCount));
                 final long token = generation;
+                final long enqueuedAtNanos = SystemClock.elapsedRealtimeNanos();
                 rowsPending += acceptedCount;
-                if (worker.post(() -> writeRows(token, acceptedRows))) {
+                int pendingAfterEnqueue = rowsPending;
+                if (worker.post(() -> writeRows(token, acceptedRows, enqueuedAtNanos))) {
                     rowsQueued += acceptedCount;
+                    maxRowsPending = Math.max(maxRowsPending, pendingAfterEnqueue);
                 } else {
                     rowsPending -= acceptedCount;
                     rowsDropped += acceptedCount;
@@ -291,8 +338,17 @@ public final class RawMeasurementsCsvLogger {
         return true;
     }
 
-    private void writeRows(long token, List<String> rows) {
+    private void writeRows(long token, List<String> rows, long enqueuedAtNanos) {
         int remaining = rows.size();
+        long startedAtNanos = SystemClock.elapsedRealtimeNanos();
+        long queueDelay = startedAtNanos >= enqueuedAtNanos
+                ? startedAtNanos - enqueuedAtNanos : -1L;
+        synchronized (lock) {
+            if (token == generation && queueDelay >= 0L) {
+                lastQueueDelayNanos = queueDelay;
+                maxQueueDelayNanos = Math.max(maxQueueDelayNanos, queueDelay);
+            }
+        }
         BufferedWriter targetWriter;
         synchronized (lock) {
             targetWriter = token == generation ? writer : null;
@@ -358,12 +414,13 @@ public final class RawMeasurementsCsvLogger {
     /** Appelé exclusivement sur le worker. L'horloge utilisée est monotone (ms). */
     private void flushAndSyncIfDue(long token, BufferedWriter targetWriter) throws Exception {
         long now = SystemClock.elapsedRealtime();
-        if (now - lastFlushElapsedMs >= FLUSH_INTERVAL_MS) {
-            targetWriter.flush();
+        boolean syncDue = now >= lastSyncElapsedMs
+                && now - lastSyncElapsedMs >= SYNC_INTERVAL_MS;
+        if (syncDue) {
+            // Un sync exige déjà un flush : ne jamais effectuer deux flush
+            // successifs à la frontière 2 s / 30 s.
+            flushMeasured(token, targetWriter);
             lastFlushElapsedMs = now;
-        }
-        if (now - lastSyncElapsedMs >= SYNC_INTERVAL_MS) {
-            targetWriter.flush();
             FileOutputStream currentOutput;
             synchronized (lock) {
                 if (token != generation) return;
@@ -371,7 +428,7 @@ public final class RawMeasurementsCsvLogger {
             }
             if (currentOutput != null) {
                 try {
-                    syncOperation.sync(currentOutput);
+                    syncMeasured(token, currentOutput);
                     synchronized (lock) {
                         if (token == generation) {
                             rowsSyncConfirmed = rowsWritten;
@@ -380,13 +437,61 @@ public final class RawMeasurementsCsvLogger {
                     }
                 } catch (Exception syncError) {
                     synchronized (lock) {
-                        durabilityWarning = "Synchronisation disque non confirmée : "
-                                + StorageFailureClassifier.describe(syncError);
+                        if (token == generation) {
+                            durabilityWarning = "Synchronisation disque non confirmée : "
+                                    + StorageFailureClassifier.describe(syncError);
+                        }
                     }
                 }
             }
             lastSyncElapsedMs = now;
+            return;
         }
+        if (now >= lastFlushElapsedMs && now - lastFlushElapsedMs >= FLUSH_INTERVAL_MS) {
+            flushMeasured(token, targetWriter);
+            lastFlushElapsedMs = now;
+        }
+    }
+
+    private void flushMeasured(long token, BufferedWriter targetWriter) throws IOException {
+        long started = SystemClock.elapsedRealtimeNanos();
+        try {
+            targetWriter.flush();
+        } finally {
+            long ended = SystemClock.elapsedRealtimeNanos();
+            long duration = ended >= started ? ended - started : 0L;
+            synchronized (lock) {
+                if (token == generation) {
+                    flushCount = incrementSaturated(flushCount);
+                    lastFlushDurationNanos = duration;
+                    maxFlushDurationNanos = Math.max(maxFlushDurationNanos, duration);
+                }
+            }
+        }
+    }
+
+    private void syncMeasured(long token, FileOutputStream targetOutput) throws IOException {
+        long started = SystemClock.elapsedRealtimeNanos();
+        boolean success = false;
+        try {
+            syncOperation.sync(targetOutput);
+            success = true;
+        } finally {
+            long ended = SystemClock.elapsedRealtimeNanos();
+            long duration = ended >= started ? ended - started : 0L;
+            synchronized (lock) {
+                if (token == generation) {
+                    syncAttempts = incrementSaturated(syncAttempts);
+                    if (!success) syncFailures = incrementSaturated(syncFailures);
+                    lastSyncDurationNanos = duration;
+                    maxSyncDurationNanos = Math.max(maxSyncDurationNanos, duration);
+                }
+            }
+        }
+    }
+
+    private static long incrementSaturated(long value) {
+        return value == Long.MAX_VALUE ? Long.MAX_VALUE : value + 1L;
     }
 
     /** Stoppe les nouvelles écritures et programme la clôture derrière la file. */
@@ -458,10 +563,10 @@ public final class RawMeasurementsCsvLogger {
             completed = file;
         }
         try {
-            if (currentWriter != null) currentWriter.flush();
+            if (currentWriter != null) flushMeasured(token, currentWriter);
             if (currentOutput != null) {
                 try {
-                    syncOperation.sync(currentOutput);
+                    syncMeasured(token, currentOutput);
                     synchronized (lock) {
                         if (token == generation) {
                             rowsSyncConfirmed = rowsWritten;
@@ -533,8 +638,11 @@ public final class RawMeasurementsCsvLogger {
 
     private Snapshot snapshotLocked() {
         return new Snapshot(generation, opening, ready, closing, eventsReceived, rowsQueued,
-                rowsPending, rowsWritten, rowsSyncConfirmed, rowsDropped,
-                oversizedRowsDropped, durabilityWarning);
+                rowsPending, maxRowsPending, rowsWritten, rowsSyncConfirmed, rowsDropped,
+                oversizedRowsDropped, lastQueueDelayNanos, maxQueueDelayNanos,
+                flushCount, lastFlushDurationNanos, maxFlushDurationNanos,
+                syncAttempts, syncFailures, lastSyncDurationNanos, maxSyncDurationNanos,
+                durabilityWarning);
     }
 
     private void notifyUpdated() {

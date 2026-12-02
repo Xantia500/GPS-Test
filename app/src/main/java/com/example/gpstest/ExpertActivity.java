@@ -297,12 +297,34 @@ public class ExpertActivity extends AppCompatActivity {
                 state.getRawCsvRowsSyncConfirmed(), state.getRawCsvRowsDropped(),
                 RawMeasurementsCsvLogger.MAX_ROW_CHARACTERS,
                 state.getRawCsvOversizedRowsDropped()));
+        details.append("\nPERFORMANCE DU WORKER CSV\n");
+        details.append("Lignes en attente actuelles / pic : ")
+                .append(state.getRawCsvRowsPending()).append(" / ")
+                .append(state.getRawCsvMaxRowsPending()).append(" (plafond ")
+                .append(RawMeasurementsCsvLogger.MAX_PENDING_ROWS).append(")\n");
+        details.append("Attente file dernier / maximum : ")
+                .append(formatNanosMs(state.getRawCsvLastQueueDelayNanos())).append(" / ")
+                .append(String.format(Locale.ROOT, "%.2f ms", state.getRawCsvMaxQueueDelayNanos() / 1_000_000.0))
+                .append("\n");
+        details.append("Flushs : ").append(state.getRawCsvFlushCount())
+                .append(" · durée dernier / maximum : ")
+                .append(formatNanosMs(state.getRawCsvLastFlushDurationNanos())).append(" / ")
+                .append(String.format(Locale.ROOT, "%.2f ms", state.getRawCsvMaxFlushDurationNanos() / 1_000_000.0))
+                .append("\n");
+        details.append("Syncs : ").append(state.getRawCsvSyncAttempts())
+                .append(" · échecs : ").append(state.getRawCsvSyncFailures())
+                .append(" · durée dernier / maximum : ")
+                .append(formatNanosMs(state.getRawCsvLastSyncDurationNanos())).append(" / ")
+                .append(String.format(Locale.ROOT, "%.2f ms", state.getRawCsvMaxSyncDurationNanos() / 1_000_000.0))
+                .append("\n");
+        details.append("Ces durées sont des observations locales du worker, pas une mesure du débit physique garanti du stockage.\n");
         details.append("Trames NMEA Expert tronquées pour affichage : ")
                 .append(state.getExpertNmeaLinesTruncated())
                 .append(" · anciennes lignes évincées de la mémoire : ")
                 .append(state.getExpertNmeaLinesEvicted()).append('\n');
         details.append("\nHorodatages de réception : UTC (ms Unix) et temps monotone (ns depuis le démarrage).\n");
         appendGnssRuntimeDiagnostics(details, android.os.SystemClock.elapsedRealtime());
+        appendGpxDigestPerformanceDiagnostics(details, state.snapshotGpxDigestPerformance());
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
             details.append("Full tracking demandé : ")
                     .append(Prefs.readRawFullTracking(this)
@@ -332,6 +354,51 @@ public class ExpertActivity extends AppCompatActivity {
             try { canShare = new File(path).isFile(); } catch (RuntimeException ignored) { }
         }
         btnSave.setEnabled(canShare);
+    }
+
+
+    private static String formatNanosMs(long nanos) {
+        return nanos >= 0L
+                ? String.format(Locale.ROOT, "%.2f ms", nanos / 1_000_000.0) : "—";
+    }
+
+    /** Coût SHA-256 observé localement pour le segment GPX courant/le plus récent. */
+    private void appendGpxDigestPerformanceDiagnostics(StringBuilder out,
+            GpxDigestPerformanceSnapshot digest) {
+        out.append("\nCHECKPOINT GPX / PERFORMANCE SHA-256\n");
+        if (digest == null || digest.snapshotCount == 0L) {
+            out.append("Aucun checkpoint SHA-256 observé dans cette session.\n");
+            return;
+        }
+        out.append("Provider : ").append(digest.providerName).append("\n");
+        out.append("Clonage MessageDigest : ");
+        if (!digest.cloneCapabilityKnown) out.append("non encore mesuré\n");
+        else out.append(digest.cloneSupported ? "supporté\n" : "non supporté — relecture du préfixe\n");
+        out.append("Snapshots : ").append(digest.snapshotCount)
+                .append(" · clone : ").append(digest.cloneSnapshotCount)
+                .append(" · relecture : ").append(digest.fallbackSnapshotCount)
+                .append(" · échecs : ").append(digest.failedSnapshotCount).append('\n');
+        out.append("Octets GPX comptés : ").append(digest.bytesWritten)
+                .append(" · octets cumulés relus : ").append(digest.fallbackBytesRead).append('\n');
+        out.append(String.format(Locale.ROOT,
+                "Durée snapshot dernier / moyenne / maximum : %.2f / %.2f / %.2f ms\n",
+                digest.lastSnapshotDurationNanos / 1_000_000.0,
+                digest.averageSnapshotDurationNanos() / 1_000_000.0,
+                digest.maxSnapshotDurationNanos / 1_000_000.0));
+        out.append("Dernier checkpoint : ").append(digest.lastCheckpointLength)
+                .append(" octets · stratégie : ");
+        if (!digest.lastSnapshotSucceeded && !digest.lastSnapshotUsedFallback) {
+            out.append("non déterminée");
+        } else {
+            out.append(digest.lastSnapshotUsedFallback
+                    ? "relecture bornée 32 Kio" : "clone du digest");
+        }
+        out.append(digest.lastSnapshotSucceeded ? " · confirmé" : " · non confirmé")
+                .append('\n');
+        out.append("Cadence configurée : flush ").append(GpxCheckpointPolicy.FLUSH_INTERVAL_MS)
+                .append(" ms · sync ").append(GpxCheckpointPolicy.SYNC_INTERVAL_MS)
+                .append(" ms · flush inactif ").append(GpxCheckpointPolicy.IDLE_FLUSH_INTERVAL_MS)
+                .append(" ms. Ces valeurs ne sont pas adaptées automatiquement sans mesure terrain.\n");
     }
 
     /** Diagnostics observés par l'application ; aucun âge n'utilise l'heure civile. */

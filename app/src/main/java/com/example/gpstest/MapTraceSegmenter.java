@@ -8,12 +8,44 @@ import java.util.List;
 public final class MapTraceSegmenter {
     private MapTraceSegmenter() { }
 
+    /** Résultat de découpe bornée : aucune liste n'est construite au-delà du plafond. */
+    public static final class Result {
+        public final List<List<MapPoint>> segments;
+        public final boolean truncated;
+        public final int processedPoints;
+
+        private Result(List<List<MapPoint>> segments, boolean truncated, int processedPoints) {
+            // Les lignes sont figées au moment de leur transfert dans la liste
+            // locale du découpeur : seule l'enveloppe externe doit être copiée.
+            this.segments = Collections.unmodifiableList(new ArrayList<>(segments));
+            this.truncated = truncated;
+            this.processedPoints = Math.max(0, processedPoints);
+        }
+    }
+
+    /** Compatibilité historique : retourne tous les segments. */
     public static List<List<MapPoint>> splitAtAntimeridian(List<MapPoint> input) {
-        if (input == null || input.size() < 2) return Collections.emptyList();
-        ArrayList<List<MapPoint>> result = new ArrayList<>();
+        return splitAtAntimeridianBounded(input, Integer.MAX_VALUE).segments;
+    }
+
+    /**
+     * Variante bornée. Dès que la création d'un segment supplémentaire ferait
+     * dépasser maxSegments, le parcours s'arrête sans allouer les parties suivantes.
+     * La dernière partie déjà complète reste disponible et le résultat marque la troncature.
+     */
+    public static Result splitAtAntimeridianBounded(List<MapPoint> input, int maxSegments) {
+        if (input == null || input.size() < 2) {
+            return new Result(Collections.emptyList(), false, 0);
+        }
+        if (maxSegments <= 0) return new Result(Collections.emptyList(), true, 0);
+
+        ArrayList<List<MapPoint>> result = new ArrayList<>(Math.min(maxSegments, 16));
         ArrayList<MapPoint> current = new ArrayList<>();
         MapPoint previous = null;
+        int processed = 0;
+        boolean truncated = false;
         for (MapPoint point : input) {
+            processed++;
             if (point == null) continue;
             if (previous != null) {
                 double delta = point.longitude - previous.longitude;
@@ -30,16 +62,23 @@ public final class MapTraceSegmenter {
                     MapPoint firstEdge = new MapPoint(crossingLatitude, boundary);
                     MapPoint otherEdge = new MapPoint(crossingLatitude, -boundary);
                     current.add(firstEdge);
-                    if (current.size() >= 2) result.add(immutableCopy(current));
+                    if (current.size() >= 2) result.add(Collections.unmodifiableList(current));
                     current = new ArrayList<>();
                     current.add(otherEdge);
+                    if (result.size() >= maxSegments) {
+                        truncated = true;
+                        break;
+                    }
                 }
             }
             current.add(point);
             previous = point;
         }
-        if (current.size() >= 2) result.add(immutableCopy(current));
-        return Collections.unmodifiableList(result);
+        if (!truncated && current.size() >= 2) {
+            if (result.size() < maxSegments) result.add(Collections.unmodifiableList(current));
+            else truncated = true;
+        }
+        return new Result(result, truncated, processed);
     }
 
     public static List<List<MapPoint>> splitAll(List<List<MapPoint>> input) {
@@ -49,7 +88,4 @@ public final class MapTraceSegmenter {
         return Collections.unmodifiableList(result);
     }
 
-    private static List<MapPoint> immutableCopy(List<MapPoint> points) {
-        return Collections.unmodifiableList(new ArrayList<>(points));
-    }
 }
