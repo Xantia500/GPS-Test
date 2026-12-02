@@ -1,0 +1,23 @@
+GPS-Test LOT 8C-R4.23 / MAJ34 — résultats exécutés
+Date : 2026-12-01
+
+JVM
+- bash tools/run_jvm_tests.sh : 67 suites / 2 695 assertions / 0 échec
+- RecoveryIntegrityAuditTest : 34 assertions (incluant lecture read-only, .new/.bak et non-mutation des fichiers)
+
+Vérificateurs Python
+- 29 scripts tools/verify_*.py exécutés individuellement : 29 réussis
+- verify_recovery_integrity_audit.py : 31 contrôles réussis
+- python3 -m py_compile tools/*.py : réussi
+
+Projet Android statique
+- 23 XML valides
+- 107 sources Java auditées
+- 131 fichiers cartographiques inspectés ; aucun moteur raster/osmdroid
+- Accessibilité/UI : 113 contrôles réussis
+- Workflow YAML valide ; jobs android et gpx-xsd présents
+
+Limites
+- Aucun Gradle, assembleDebug, lintDebug, émulateur, ADB ou appareil lancé.
+- Compilation Android et Android Lint R4.23 à confirmer par l'utilisateur via GitHub Actions.
+- Audit read-only best-effort : aucun snapshot global transactionnel ; pas d'ancre SHA-256 au checkpoint source ; pas de relecture SAF live ; sync n'est pas une certification matérielle de panne électrique.

@@ -1,0 +1,16 @@
+Reproduction MAJ41-001 — OfflineMapRepository (code source R4.27)
+
+Le harnais a été compilé contre les classes de production suivantes :
+- OfflineMapRepository.java
+- MapsforgeMapHeader.java
+- MapFileLeaseRegistry.java
+- MapDataSource.java
+
+État préparé : une carte existante (ancienne version), un nouveau fichier .map déjà déplacé dans maps/, l'ancienne métadonnée renommée en .properties.bak, la nouvelle métadonnée écrite en .properties.part, aucune .properties cible. C'est l'état observable si le processus s'arrête après l'étape old target -> backup et avant temporary -> target dans commitMetadata().
+
+Sortie exacte :
+PRE: oldMap=true, newMap=true, .bak=true, .part=true, .properties=false
+POST: deleted=2, deferred=0, uncertain=false
+DATA_LOSS: oldMap=false, newMap=false, backup=true, listedMaps=0
+
+Interprétation : cleanupUnreferencedMapFiles() supprime les deux fichiers .map alors que la dernière métadonnée validée demeure en .bak. La reproduction simule l'état durable après interruption ; ce n'est pas une panne physique d'alimentation/OEM.

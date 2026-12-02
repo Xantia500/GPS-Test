@@ -1,0 +1,1028 @@
+MAJ41 — réexécution des 34 vérificateurs statiques sur R4.27
+Résultat global : 34 PASS / 0 FAIL / 0 TIMEOUT
+
+### verify_android_project.py.log
+OK — 23 XML analysés ; 111 sources Java auditées ; échappements de chaînes AAPT2 valides ; ressources R cohérentes ; manifeste/permissions/FGS cohérents ; SDK 37.2/target 36/min 24 ; Edge-to-Edge présent.
+NOTE : Gradle Wrapper non encore versionné : le workflow le génère avec Gradle 9.9.2, le vérifie et publie gradle-wrapper-bootstrap pour ajout au dépôt.
+
+### verify_backup_policy.py.log
+OK — élément application présent
+OK — allowBackup explicitement désactivé
+OK — règles historiques Android <= 30 référencées
+OK — règles Android >= 31 référencées
+OK — racine full-backup-content valide
+OK — aucune inclusion explicite des données privées
+OK — tous les domaines historiques sont exclus intégralement
+OK — racine data-extraction-rules valide
+OK — mode cloud-backup explicitement déclaré
+OK — aucune inclusion dans cloud-backup
+OK — tous les domaines sont exclus dans cloud-backup
+OK — mode device-transfer explicitement déclaré
+OK — aucune inclusion dans device-transfer
+OK — tous les domaines sont exclus dans device-transfer
+OK — mode cross-platform-transfer explicitement déclaré
+OK — aucune inclusion dans cross-platform-transfer
+OK — tous les domaines sont exclus dans cross-platform-transfer
+OK — transfert inter-plateforme explicitement associé à iOS
+OK — identité sentinelle documentée : aucun compagnon iOS réel n'est associé
+
+OK — 19 contrôles réussis, politique de non-sauvegarde explicitement déclarée
+
+### verify_checkpoint_sha256.py.log
+OK  single-byte digest updates only after output write succeeds
+OK  array digest updates only after output write succeeds
+OK  stream counts UTF-8 bytes with overflow protection
+OK  checkpoint snapshot requires exact stream and file length
+OK  digest clone capability is cached once per stream
+OK  provider fallback rereads only the exact prefix with bounded memory
+OK  snapshot diagnostics count provider strategy, fallback bytes and elapsed time
+OK  SHA-256 representation is canonical lowercase hexadecimal
+OK  GPX writer is wrapped at creation with the digest stream
+OK  checkpoint order is flush then FileDescriptor.sync then SHA snapshot
+OK  failed sync returns before advancing the checkpoint
+OK  checkpoint persists the digest together with exact byte length
+OK  checkpoint task uses the SHA-aware SessionStore overload
+OK  session journal uses format 6
+OK  format 6 persists the checkpoint hash and explicit integrity marker
+OK  format 6 requires hash plus integrity marker while legacy formats remain parseable
+OK  explicit marker rejects erased hash, NONE positive offset and malformed states
+OK  malformed hashes, negative/malformed lengths and inconsistent zero-length checkpoints are rejected
+OK  journal exposes attestation status and honest legacy wording
+OK  factory rejects a malformed supplied anchor instead of silently downgrading
+OK  checkpoint refuses hash conflict at same length and unauthenticated advance after anchor
+OK  recovery registry serializes and preserves monotonic checkpoint hashes
+OK  recovery registry refuses inconsistent explicit integrity marker states
+OK  anchored recovery entry cannot be removed through legacy no-hash overload
+OK  SessionStore rejects malformed and conflicting checkpoint anchors
+OK  SessionStore writes recovery index before current journal
+OK  recovery validates the persisted hash shape
+OK  recovery hashes copied prefix and rejects mismatch before XML parse
+OK  hash mismatch never publishes or modifies source
+OK  legacy recovery remains explicit and reports no verified anchor
+OK  workflow passes persisted journal hash into recovery
+OK  integrity audit distinguishes mismatch, unattested and unverifiable
+OK  report documents SHA-256 threat model and bounded audit I/O
+OK  registry anchor divergence is an explicit finding
+OK  reader hashes only unambiguous anchored checkpoint prefixes within a global budget
+OK  reader does not hash unanchored legacy entries and can be interrupted
+OK  integrity reader remains read-only
+OK  stream test validates known SHA-256, rolling snapshots and forced provider fallback
+OK  recovery test covers tampered same-length prefix and legacy
+OK  format tests cover v6 roundtrip, v5 legacy and marker stripping
+OK  store and registry tests cover anchor monotonicity
+OK  audit tests cover mismatch, legacy unattested and registry divergence
+OK  CI invokes the checkpoint SHA-256 verifier
+TOTAL: 43 contrôles, 43 réussis, 0 échec(s).
+
+### verify_csv_worker_performance.py.log
+OK  CSV pending row queue has a fixed upper bound
+OK  queue delay is captured at enqueue and measured at worker execution with monotonic clock
+OK  queue wait exposes last and maximum durations in immutable snapshot
+OK  pending row high-water mark is recorded only after successful queue post
+OK  flush duration is measured with monotonic clock and recorded in finally
+OK  sync attempt and failure counters are updated even when sync throws
+OK  sync-due path flushes once and then syncs without duplicate flush
+OK  normal flush and 30-second sync use monotonic elapsed milliseconds
+OK  metrics reset for each new CSV generation
+OK  snapshot exposes queue, flush and sync metrics
+OK  counter arithmetic is saturating
+OK  TrackingState clamps and publishes all CSV worker metrics
+OK  new session clears historical worker metrics
+OK  TrackingService transfers worker snapshot metrics without recomputing them
+OK  Expert diagnostics expose queue wait, flush and sync measurements
+OK  Expert explains that worker timing is not physical storage throughput guarantee
+OK  tests cover queue delay, flush, sync success and final sync failure telemetry
+OK  TrackingState tests cover clamping and reset on new session
+OK  workflow invokes CSV worker performance verifier
+TOTAL: 19 contrôles, 19 réussis, 0 échec(s).
+
+### verify_gnss_altitude_time_integrity.py.log
+OK — le service ne remplace jamais une heure de fix absente par l'heure murale courante
+OK — firstFix et l'époque GPX ne sont établis qu'avec une vraie heure civile positive
+OK — une époque UTC invalide est refusée et une époque valide reste immuable
+OK — temps GPX et dérive restent explicitement inconnus sans ancre valide
+OK — le writer omet le temps de point tant qu'aucune heure UTC ne peut être établie
+OK — la politique d'altitude impose finitude et bornes inclusives ±10 000 m
+OK — une trame GSA 2D récente empêche de déclarer une mesure verticale actuelle
+OK — le même verdict d'altitude alimente la qualification du fix
+OK — le snapshot normalise les valeurs et ne peut pas annoncer une altitude invalide
+OK — les tests couvrent heure absente, altitudes invalides et omission GPX
+OK — le contrat R4.17 est intégré au workflow GitHub Actions
+OK : contrats statiques de vérité temporelle et de validité verticale GNSS R4.17 vérifiés.
+
+### verify_gnss_lifecycle_diagnostics.py.log
+OK — les inscriptions sont sérialisées avec le pipeline et les callbacks
+OK — un retry tardif ne peut pas réabonner un service suspendu ou détruit
+OK — la suspension ferme la porte logique avant de désinscrire les callbacks
+OK — le changement de cadence invalide et remplace l'abonnement sous un seul verrou
+OK — le chemin d'inscription possède un corps verrouillé unique
+OK — les désinscriptions utilisent le même verrou de transition
+OK — les anciens callbacks sont désactivés et leurs générations invalidées
+OK — les callbacks sont activés sous le verrou après inscription, uniquement si le pipeline est actif
+OK — aucune activation différée ne laisse perdre les premiers callbacks déjà en file
+OK — état des abonnements publié en une seule référence
+OK — diagnostics immuables publiés atomiquement
+OK — l'instantané d'abonnement expose cadence demandée et échéances indépendantes
+OK — observation monotone du canal recordLocationCallback
+OK — observation monotone du canal recordSatelliteCallback
+OK — observation monotone du canal recordNmeaCallback
+OK — observation monotone du canal recordMeasurementCallback
+OK — intervalles et âge du fix calculés dans le même domaine monotone
+OK — durée de traitement mesurée pour le canal recordLocationProcessingDuration
+OK — durée de traitement mesurée pour le canal recordSatelliteProcessingDuration
+OK — durée de traitement mesurée pour le canal recordNmeaProcessingDuration
+OK — durée de traitement mesurée pour le canal recordMeasurementProcessingDuration
+OK — diagnostics Expert exposent cadence demandée, âge du fix et durée locale
+OK — les limites de mesure sont explicites et les âges se rafraîchissent même en silence
+OK — les mesures brutes utilisent une génération invalidable et le même callback au retrait
+OK — un événement brut ancien ne peut pas rejoindre un nouveau CSV
+OK — état des abonnements et diagnostics accessibles dans l'écran Expert
+OK — contrat cycle de vie/diagnostics exécuté par GitHub Actions
+OK : contrats statiques cycle de vie et diagnostics vérifiés.
+
+### verify_gnss_r47_r410.py.log
+OK — un fix strictement antérieur au dernier point est rejeté
+OK — la machine de qualité publie un instantané immuable de ses transitions
+OK — le watchdog compte une perte une seule fois à la transition vers NO_SIGNAL
+OK — les pertes explicites ne dupliquent pas un épisode déjà ouvert
+OK — le service publie ensemble état, âges, rejet et transition
+OK — pipeline avec ingress léger et file applicative de traitement bornée
+OK — télémétrie de file et surcharge exposées par canal
+OK — une instance arrêtée est terminale et ne peut pas redémarrer en parallèle de son ancienne file
+OK — les batches Location sont copiés, bornés et triés uniquement sur temps monotone connu
+OK — l'âge du fix batch est mesuré à la réception réelle, sans âge négatif ni horloge murale
+OK — un batch compte comme un callback unique et conserve l'instant de livraison framework
+OK — le watchdog utilise l'heure de réception, sans modifier l'instant de validation du fix
+OK — le watchdog lit un marqueur atomique par génération sans attendre le verrou métier
+OK — une Location sans horodatage monotone utilise sa réception et non son heure tardive de traitement
+OK — les horloges NMEA monotone et civile sont capturées avant la FIFO et réutilisées au traitement
+OK — les trois canaux principaux rejoignent la FIFO applicative
+OK — GnssStatus est détaché du callback framework avant traitement différé
+OK — aucun ancien callback satellite direct ne contourne le pipeline
+OK — lignes CSV brutes bornées et compteurs cumulatifs 64 bits
+OK — une ligne CSV géante est comptée puis écartée avant mise en file
+OK — les phrases NMEA sont rejetées avant trim/split si elles dépassent 4096 caractères
+OK — le tampon NMEA Expert possède des bornes de lignes et de mémoire
+OK — l'écran Expert expose capacité et diagnostics de surcharge/attente
+OK — les mesures d'âge et de traitement sont distinguées de la latence matérielle
+OK — le nouveau contrat R4.7-R4.10 est exécuté par GitHub Actions
+OK — tests de transitions de qualité et ordre temporel
+OK — tests FIFO, saturation, erreurs et cycle de vie
+OK — tests des batches Location et âge à réception
+OK — tests de bornage CSV et rejets
+OK — tests de robustesse NMEA
+OK : contrats statiques intégrés R4.7 à R4.10 vérifiés.
+
+### verify_gnss_ui_dispatch.py.log
+OK — callback de mesures brutes trouvé
+OK — chemin catch/finally du callback identifié
+OK — aucune notification synchrone des listeners depuis le thread mesures brutes
+OK — le diagnostic d'erreur reste enregistré dans l'état partagé
+OK — le rafraîchissement est demandé même après exception via le chemin coalescé
+OK — méthode centrale de notification GNSS trouvée
+OK — les listeners sont notifiés depuis le Handler principal
+OK — les rafraîchissements GNSS rapprochés restent coalescés
+OK : contrat de notification UI GNSS vérifié.
+
+### verify_gpx_async_open.py.log
+OK — la demande d'ouverture est postée sur le worker GPX
+OK — aucune E/S disque d'ouverture dans la méthode appelante (getExternalFilesDir()
+OK — aucune E/S disque d'ouverture dans la méthode appelante (new FileOutputStream()
+OK — aucune E/S disque d'ouverture dans la méthode appelante (new BufferedWriter()
+OK — aucune E/S disque d'ouverture dans la méthode appelante (writer.write(GpxWriter.header()
+OK — aucune E/S disque d'ouverture dans la méthode appelante (uniqueFile()
+OK — répertoire, fichier et en-tête sont traités par le worker
+OK — le segment ne devient inscriptible qu'après l'en-tête
+OK — les points sont postés et exigent un segment READY à l'exécution
+OK — la fermeture est postée après les tâches déjà acceptées
+OK — la fermeture ajoute un pied seulement à un segment prêt
+OK — la publication SAF conserve un repli hors des workers arrêtés
+OK — le post-traitement attend la fermeture synchronisée avant de lire le segment
+OK — le nettoyage lourd ne s'exécute plus sur le worker de métadonnées
+OK — le snapshot final de session est posté avant l'arrêt du worker méta
+OK — un arrêt volontaire ne recrée pas le journal effacé
+OK — le nom GPX est réservé atomiquement sans retomber sur un fichier existant
+OK — l'ouverture utilise le fichier réservé sans troncature implicite
+OK : invariants structurels du LOT 8C-R2B.1 vérifiés.
+
+### verify_gpx_checkpoint.py.log
+OK — queueSegmentCheckpoint reçoit segment, longueur durable et empreinte SHA-256
+OK — flush → FileDescriptor.sync → longueur réelle → SHA-256 → journal respectent cet ordre
+OK — la longueur provient du fichier réel et le checkpoint reste monotone par segment
+OK — toutes les synchronisations GPX passent par le helper unique
+OK — points, jalon sans fix et fermeture utilisent le même mécanisme checkpoint
+OK — le fichier est associé au journal avant son premier checkpoint d'en-tête
+OK — l'association au journal est protégée par session et génération
+OK — longueur et empreinte sont envoyées ensemble avec fichier et génération
+OK — le snapshot final reprend le checkpoint réel du segment
+OK — une destruction non volontaire conserve l'indicateur d'enregistrement
+OK — le format 6 persiste génération, SHA-256 et statut d'intégrité explicite
+OK — les snapshots retardés ne font régresser ni offset, ni SHA, ni marqueur
+OK — le store propage l'ancre et route les callbacks retardés vers le registre
+OK — la surcharge SHA publique valide l'empreinte avant l'entrée dans le store interne
+OK — l'ouverture d'un segment réinitialise offset, hash et marqueur
+OK — le modèle pur rejette les offsets invalides et exige une empreinte canonique
+OK — le registre de récupération transporte et compare les empreintes SHA-256
+OK — la notice décrit la longueur sûre en octets, sans la confondre avec les points
+OK : invariants structurels du checkpoint durable et du routage multi-segments vérifiés.
+
+### verify_gpx_checkpoint_source_alignment.py.log
+OK — source présent : SessionJournal.java
+OK — source présent : SessionStore.java
+OK — source présent : GpxCheckpoint.java
+OK — source présent : RecoveryRegistry.java
+OK — source présent : GpxPrefixDigestOutputStream.java
+OK — source présent : GpxDigestPerformanceSnapshot.java
+OK — source présent : TrackingService.java
+OK — source présent : TrackingState.java
+OK — source présent : ExpertActivity.java
+OK — SessionJournal utilise le format 6 attendu par les ancres SHA-256
+OK — SessionJournal persiste hash, marqueur d'intégrité et validation croisée
+OK — SessionJournal conserve une migration explicite des formats historiques
+OK — SessionStore expose le overload updateCheckpoint avec SHA-256
+OK — SessionStore contient updateCheckpointInternal (cause de l'échec CI actuel)
+OK — SessionStore vérifie et propage l'ancre dans le registre multi-segments
+OK — SessionStore acquitte un segment en comparant également son empreinte
+OK — GpxCheckpoint associe longueur et hash dans son snapshot
+OK — RecoveryRegistry préserve et acquitte les ancres SHA par segment
+OK — GpxPrefixDigestOutputStream calcule, valide et mesure les snapshots SHA
+OK — GpxDigestPerformanceSnapshot est présent pour les diagnostics Expert
+OK — TrackingService écrit et persiste l'empreinte du préfixe synchronisé
+OK — TrackingState transporte un snapshot de performance SHA immuable
+OK — ExpertActivity affiche les diagnostics du digest GPX
+OK — test de non-régression présent : GpxPrefixDigestOutputStreamTest.java
+OK — test de non-régression présent : GpxCheckpointTest.java
+OK — test de non-régression présent : SessionJournalTest.java
+OK — test de non-régression présent : RecoveryRegistryTest.java
+OK — test de non-régression présent : TrackingStateGpxDigestPerformanceTest.java
+OK — vérificateur CI présent : verify_checkpoint_sha256.py
+OK — vérificateur CI présent : verify_gpx_digest_performance.py
+OK — la CI contrôle l'alignement des sources avant checkpoint, SHA et performance
+OK — tous les scripts Python référencés par GitHub Actions existent
+OK — le vérificateur de checkpoint utilise un résolveur de déclaration tolérant aux retours à la ligne
+OK — une API SessionStore absente reçoit un diagnostic de désynchronisation, pas un faux problème de formatage
+OK : 34/34 contrôles ; le sous-système checkpoint SHA-256 est cohérent.
+
+### verify_gpx_digest_performance.py.log
+OK  provider clone capability is cached after its first real snapshot
+OK  fallback does not repeatedly throw CloneNotSupportedException after capability is known
+OK  fallback reads exact checkpoint prefix with fixed 32 KiB memory
+OK  fallback byte counter advances by bytes actually read
+OK  cumulative metrics use saturating arithmetic
+OK  published metrics are one immutable volatile snapshot
+OK  metrics expose provider, clone strategy, bytes, durations and failures
+OK  snapshot timing uses monotonic nanoTime
+OK  injected non-clone provider path is explicitly tested
+OK  clone and fallback are checked against known SHA-256 vectors
+OK  checkpoint policy preserves 2 s flush, 30 s sync and 15 s idle cadence
+OK  policy elapsed calculations reject time reversal and use boundary comparisons
+OK  service delegates all periodic decisions to policy
+OK  sync-due path flushes once through the common checkpoint helper
+OK  durability cadence remains explicit and no auto-adaptive interval was added
+OK  state publishes an immutable diagnostic snapshot and clears it on a new session
+OK  late old segments cannot overwrite current digest diagnostics
+OK  Expert screen displays provider clone capability and fallback I/O cost
+OK  diagnostic output does not display GPX file paths or session identities
+OK  cadence boundaries are covered by deterministic JVM tests
+OK  benchmark compares clone and forced fallback and checks digest equality
+OK  optional benchmark script compiles only pure Java digest classes
+OK  benchmark is intentionally not wired as a flaky CI gate
+OK  workflow invokes the new deterministic performance contract verifier
+TOTAL: 24 contrôles, 24 réussis, 0 échec(s).
+
+### verify_gpx_durability_security.py.log
+OK — le nettoyage écrit dans un temporaire synchronisé puis le publie par renommage dans le même dossier
+OK — la réservation ne crée jamais prématurément un GPX final visible
+OK — la source est bornée et vérifiée par empreinte avant publication
+OK — une sortie nettoyée doit passer le parseur XML sécurisé avant publication
+OK — la récupération impose les plafonds de profondeur et d'attributs XML
+OK — les tests couvrent les limites XML, la sortie complète et la préservation de l'original
+OK — un worker gpx-clean distinct est initialisé
+OK — le post-traitement lourd est déporté hors de gpx-meta
+OK — le worker de nettoyage est drainé et libéré à l'arrêt du service
+OK — la politique d'export n'autorise que des GPX/CSV directs, réguliers et canoniquement confinés
+OK — ExportHelper filtre les URI et propage tous les grants ClipData
+OK — le partage CSV Expert passe par la même liste d'autorisation
+OK — FileProvider n'expose plus la racine du stockage interne privé
+OK — les tests de partage couvrent chemins imbriqués, extensions et liens symboliques
+OK — le worker recalcule l'identité de région depuis un chemin de catalogue validé
+OK — l'installation vérifie URL, nom de fichier et confinement du staging
+OK — les tests couvrent recalcul et rejet des chemins cartographiques malformés
+OK — les actions tierces du workflow sont épinglées sur des commits immuables
+OK — le nouveau contrat R4.18/R4.19 est exécuté par GitHub Actions
+OK : contrats statiques de durabilité GPX, sécurité d'export et installation Mapsforge vérifiés.
+
+### verify_gpx_recovery.py.log
+OK — la récupération copie le préfixe exact du checkpoint
+OK — le contenu source est comparé au préfixe copié, même à taille et date identiques
+OK — la copie de récupération est complète puis synchronisée
+OK — le fichier source est confiné au dossier de traces
+OK — les noms fournis ne peuvent pas traverser un chemin
+OK — DOCTYPE et entités externes sont désactivés
+OK — la racine contient la structure GPX track/track segment attendue
+OK — le pied n'est ajouté que si le préfixe n'est pas déjà un GPX complet
+OK — un préfixe invalide est rejeté sans modification de la source
+OK — la copie est publiée séparément et les reprises identiques sont idempotentes
+OK — MainActivity délègue la reprise persistante à WorkManager et observe son état
+OK — le worker parcourt le registre détaillé et exécute le workflow transactionnel
+OK — le service possède un repli asynchrone commun au workflow transactionnel
+OK — le service parcourt le registre multi-sessions via le workflow transactionnel
+OK — le registre de récupération n'est acquitté qu'après publication vérifiée
+OK — les tests couvrent les coupures XML/UTF-8, modifications de source, concurrence et collisions
+OK — un checkpoint plus récent de la même session ne peut pas être effacé
+OK — le modèle du registre borne les entrées, garde la monotonie et parse strictement UTF-8/hex
+OK — SessionStore persiste le registre et protège les acquittements ciblés
+OK — un callback de checkpoint ancien/tardif reste rattaché au bon segment
+OK — un segment n'est retiré du registre qu'après sync complet du pied GPX
+OK — la couverture teste sessions/segments multiples, corruption et limite sans éviction
+OK — GitHub Actions exécute le contrôle structurel de récupération
+OK : invariants structurels récupération et publication R2C vérifiés.
+
+### verify_gpx_recovery_management.py.log
+OK — application présente dans le manifeste
+OK — RecoveryManagementActivity déclarée au manifeste
+OK — écran de gestion non exporté
+OK — retour hiérarchique vers les réglages
+OK — écran accessible depuis Réglages / Données enregistrées
+OK — bouton de gestion présent dans le bloc Données enregistrées
+OK — l'activité utilise son layout dédié
+OK — le registre est actualisé au retour dans l'écran
+OK — la lecture du registre est effectuée sur un worker et non sur le thread UI
+OK — les chargements simultanés sont coalescés
+OK — l'écran utilise le modèle de présentation testé
+OK — permission SAF absente, lecture seule et lecture/écriture distinguées pour chaque destination
+OK — métadonnée affichée : entry.displayName
+OK — métadonnée affichée : entry.recoveredName
+OK — métadonnée affichée : entry.sourceName
+OK — métadonnée affichée : entry.publishedAtMs
+OK — métadonnée affichée : entry.recoveredLengthBytes
+OK — métadonnée affichée : entry.sha256
+OK — métadonnée affichée : entry.treeUri
+OK — métadonnée affichée : entry.documentUri
+OK — métadonnée affichée : entry.publicationId
+OK — contrôle local non destructif : confinement canonique et longueur
+OK — la liste de présentation est immuable
+OK — l'écran distingue preuve historique et vérification SAF en direct
+OK — URI et empreintes peuvent être sélectionnées et copiées par l'utilisateur
+OK — TextView conserve sa stratégie de coupure par défaut sans WrongConstant
+OK — l'écran distingue échéance, durée restante et horloge incohérente
+OK — aucune action destructive ou SAF en écriture dans l'écran : .delete(
+OK — aucune action destructive ou SAF en écriture dans l'écran : deleteDocument(
+OK — aucune action destructive ou SAF en écriture dans l'écran : deleteFile(
+OK — aucune action destructive ou SAF en écriture dans l'écran : removeIfUnchanged(
+OK — aucune action destructive ou SAF en écriture dans l'écran : automaticDeletionEnabled(
+OK — aucune action destructive ou SAF en écriture dans l'écran : openWrite(
+OK — la politique conserve la suppression automatique désactivée
+OK — le registre conserve son retrait conditionnel réservé au futur lot explicite
+OK — vue de gestion présente : tvRetentionSummary
+OK — vue de gestion présente : tvRetentionStatus
+OK — vue de gestion présente : tvRetentionEmpty
+OK — vue de gestion présente : pbRetentionLoading
+OK — vue de gestion présente : containerRetentionEntries
+OK — vue de gestion présente : btnRefreshRetention
+OK — vue de gestion présente : btnCloseRetention
+OK — pluriel français pour l'ancienneté déclaré
+OK — avertissement de non-destruction affiché à l'utilisateur
+OK : contrat structurel du LOT 8C-R2C.5 vérifié.
+
+### verify_gpx_recovery_publication.py.log
+OK — la récupération locale validée précède la publication SAF
+OK — la destination choisie et les deux permissions SAF sont contrôlées
+OK — une permission ou publication indisponible conserve l'entrée pour reprise
+OK — l'état VERIFIED est retiré avant l'acquittement du snapshot publié
+OK — les résultats publiés et privés ont des états distincts et un acquittement conditionnel
+OK — la transaction progresse PREPARED → DOCUMENT_CREATED → VERIFIED
+OK — l'intention est persistée avant la création du document externe
+OK — un document créé avant un crash est retrouvé et les collisions ambiguës sont refusées
+OK — la publication est relue après fermeture et contrôlée en longueur et SHA-256
+OK — la vérification porte sur tous les octets et la longueur exacte
+OK — le registre transactionnel est atomique, synchronisé et parsé strictement
+OK — l'adaptateur SAF liste avant création, tronque à l'écriture et relit la destination
+OK — la relecture exige une permission SAF persistée en lecture et écriture
+OK — la recherche SAF est bornée et refuse les listes incomplètes
+OK — MainActivity utilise la reprise WorkManager et TrackingService conserve le workflow de secours
+OK — les statuts distinguent attente SAF, journal à acquitter, copie privée et intervention
+OK — les tests couvrent crash de création, écriture partielle, vérification, collision et changement de dossier
+OK — le modèle teste sérialisation, progression d'état, corruption et capacité
+OK — GitHub Actions lance le contrôle structurel de publication SAF
+OK : invariants structurels du LOT 8C-R2C.2 vérifiés.
+
+### verify_gpx_recovery_retention.py.log
+OK — une entrée de rétention n'est créée qu'après acquittement exact du journal
+OK — le registre conserve URI SAF, digest et longueur de la copie vérifiée
+OK — un échec de registre conserve la copie locale sans la rendre purgeable
+OK — la durée minimale de conservation est de 30 jours, puis examen manuel
+OK — le quota de 512 Mio est seulement indicatif
+OK — aucune suppression automatique n'est autorisée dans ce lot
+OK — horloge incohérente et overflow sont traités conservativement
+OK — seules les copies _RECUPEREE distinctes de la source peuvent être suivies
+OK — registre borné à 128 entrées sans éviction et sans rajeunissement
+OK — registre de conservation écrit atomiquement et parsé strictement
+OK — l'échec du suivi de rétention ne compromet pas la copie publiée
+OK — le worker expose les copies suivies, les échéances et l'avertissement de quota
+OK — le bandeau de reprise reste visible pour présenter le résumé de conservation
+OK — les tests couvrent round-trip, limite et conservation après corruption
+OK — les tests couvrent échéance, horloge, quota et absence de purge
+OK — la CI exécute le contrôle structurel de rétention
+OK — aucun appel de suppression de fichier dans registry
+OK — aucun appel de suppression de fichier dans store
+OK — aucun appel de suppression de fichier dans policy
+OK : invariants structurels du LOT 8C-R2C.4 vérifiés.
+
+### verify_gpx_recovery_retry.py.log
+OK — le moteur de reprise utilise WorkManager déjà présent dans le projet
+OK — les tâches sont uniques et utilisent un backoff exponentiel persistant
+OK — les erreurs transitoires sont automatiquement réessayées avec une limite
+OK — une permission SAF absente attend une action de l'utilisateur
+OK — un conflit, une source modifiée ou un registre illisible ne déclenche pas de retry aveugle
+OK — le worker refuse d'intervenir pendant le suivi et réutilise le workflow commun
+OK — les deux registres sont inspectés avec leurs diagnostics
+OK — une transaction SAF sans snapshot de récupération est signalée comme intervention
+OK — le worker expose des résultats distincts : privé, permission, intervention et notice
+OK — l'Activity programme la reprise au retour au premier plan
+OK — une reprise ignorée pendant le GNSS est reprogrammée après l'arrêt du suivi
+OK — l'interface observe le travail et distingue les résultats de reprise
+OK — la relance manuelle est disponible et protégée pendant le suivi
+OK — le bandeau de reprise et son bouton sont présents dans l'écran principal
+OK — les états utilisateur sont localisés et les corruptions restent explicites
+OK — SessionStore distingue l'absence d'état, la corruption et l'échec de synchronisation
+OK — les diagnostics de registre vide/corrompu sont testés
+OK — les classes de reprise et la limite sont couvertes par les tests JVM
+OK — GitHub Actions exécute les invariants de reprise persistante
+OK — la reprise n'acquitte le snapshot que par le workflow conservateur existant
+OK : invariants structurels du LOT 8C-R2C.3 vérifiés.
+
+### verify_gpx_recovery_verification.py.log
+OK — service de vérification pure et testable exposé
+OK — recalcul SHA-256 en flux, sans chargement intégral en mémoire
+OK — confinement canonique de la copie locale avant lecture
+OK — diagnostics locaux distincts : longueur, empreinte et modification concurrente
+OK — diagnostics SAF distincts : permission absente, contrôle impossible et lecture
+OK — lecture bornée au premier octet excédentaire
+OK — fermeture systématique des flux locaux et SAF
+OK — moteur de vérification indépendant d'Android et exécutable en tests JVM
+OK — aucune écriture/suppression/évolution du registre dans le vérificateur : openWrite(
+OK — aucune écriture/suppression/évolution du registre dans le vérificateur : createDocument(
+OK — aucune écriture/suppression/évolution du registre dans le vérificateur : delete(
+OK — aucune écriture/suppression/évolution du registre dans le vérificateur : removeIfUnchanged(
+OK — aucune écriture/suppression/évolution du registre dans le vérificateur : FileOutputStream
+OK — aucune écriture/suppression/évolution du registre dans le vérificateur : RecoveryRetentionStore
+OK — aucune écriture/suppression/évolution du registre dans le vérificateur : AtomicFile
+OK — adaptateur SAF implémente le contrôle tri-valué de permission persistante
+OK — permission persistante de lecture et écriture vérifiée sur l'URI d'arbre exacte
+OK — la vérification SAF utilise exclusivement l'ouverture en lecture
+OK — relecture du registre et refus d'une entrée périmée avant vérification
+OK — hash local et relecture SAF exécutés hors thread UI
+OK — action de vérification déclenchée individuellement depuis chaque copie
+OK — une seule vérification à la fois et actualisation suspendue pendant le contrôle
+OK — écran de vérification sans mutation de données : openWrite(
+OK — écran de vérification sans mutation de données : createDocument(
+OK — écran de vérification sans mutation de données : .delete(
+OK — écran de vérification sans mutation de données : deleteDocument(
+OK — écran de vérification sans mutation de données : removeIfUnchanged(
+OK — écran de vérification sans mutation de données : addOrVerify(
+OK — ressource UI déclarée : retention_verify_now
+OK — ressource UI déclarée : retention_verify_idle
+OK — ressource UI déclarée : retention_verify_running
+OK — ressource UI déclarée : retention_verify_success
+OK — ressource UI déclarée : retention_verify_attention
+OK — ressource UI déclarée : retention_verify_local_ok
+OK — ressource UI déclarée : retention_verify_local_hash
+OK — ressource UI déclarée : retention_verify_saf_ok
+OK — ressource UI déclarée : retention_verify_saf_ok_read_only
+OK — ressource UI déclarée : retention_verify_saf_permission_missing
+OK — ressource UI déclarée : retention_verify_saf_permission_error
+OK — ressource UI déclarée : retention_verify_saf_hash
+OK — ressource UI déclarée : retention_verify_saf_read_failed
+OK — ressource UI déclarée : retention_verify_registry_changed
+OK — ressource UI déclarée : retention_verify_registry_error
+OK — ressource UI déclarée : retention_permission_read_only_attention
+OK — ressource UI déclarée : retention_permission_check_attention
+OK — ressource UI déclarée : retention_permission_read_only
+OK — ressource UI déclarée : retention_permission_check_failed
+OK — le contrôle statique R2C.6 est branché dans GitHub Actions
+OK : contrat statique LOT 8C-R2C.6 vérifié.
+
+### verify_map_activity_viewmodel.py.log
+OK — ViewModel AndroidX importé
+OK — ViewModelProvider AndroidX importé
+OK — MapActivityViewModel public, static, final et compatible avec la factory AndroidX
+OK — corps du ViewModel correctement délimité
+OK — constructeur public sans argument pour la factory ViewModel
+OK — le ViewModel ne conserve que la trace préparée et le choix de suivi
+OK — CompactionResult publie une copie profonde immutable de chaque ligne et de l'enveloppe
+OK — PreparedTrace ne recopie pas les listes: il accepte uniquement le résultat immutable du budget
+OK — les chemins vide et non vide construisent le contrat CompactionResult avant rétention
+OK — aucune référence Context retenue par le ViewModel
+OK — aucune référence Activity retenue par le ViewModel
+OK — aucune référence View retenue par le ViewModel
+OK — aucune référence MapRenderer retenue par le ViewModel
+OK — aucune référence ExecutorService retenue par le ViewModel
+OK — aucune référence Handler retenue par le ViewModel
+OK — libération explicite de la trace lors de la destruction définitive du ViewModel
+OK — ViewModel obtenu depuis le ViewModelStore de MapActivity
+OK — trace préparée restaurée lors de la recréation de l'Activity
+OK — préférence de suivi restaurée lors de la recréation de l'Activity
+OK — modification du suivi synchronisée avec le ViewModel
+OK — les interactions carte et bouton mettent à jour l'état conservé
+OK — nouvelle trace GPX publiée dans le ViewModel après application au renderer
+OK — trace restaurée réappliquée au nouveau renderer
+OK — aucune surcharge interdite de onRetainNonConfigurationInstance
+OK — ancien mécanisme de rétention manuelle entièrement retiré
+OK — aucun hook personnalisé déprécié de rétention
+
+OK — 26 contrôles réussis, aucun échec
+
+### verify_map_region_geometry_cache.py.log
+OK — cache de Path indexé par identité du polygone
+OK — les limites Mercator et tous les Path sont préparés hors vue, sur le worker appelant
+OK — le paquet préparé conserve les géométries par identité et publie un objet dédié
+OK — la construction des chemins est annulable par blocs et le résultat annulé n'est jamais publié
+OK — le paquet préparé compare les ensembles d'identités uniques, y compris les références partagées
+OK — geometryFor réutilise le Path et ne le construit qu'en repli/cache miss
+OK — onDraw ne reconstruit pas les chemins monde à chaque image
+OK — le constructeur de Path conserve l'échantillonnage de sommets existant
+OK — aucun tableau de projection double[] n'est alloué par sommet dans le constructeur de Path
+OK — setRegions adopte le paquet préparé après validation exacte, sinon utilise le repli conservateur
+OK — les filtres conservent caméra, limites et cache géométrique du même dossier
+OK — pan/zoom appliqués par matrice et épaisseur du contour conservée à l'écran
+OK — les branches succès et erreur préparent les géométries sur boundaryWorker avant ui.post
+OK — l'Activity transmet le paquet préparé à la vue sans recalcul sur le thread UI
+OK — cache borné par les limites existantes de polygones, sommets et octets
+OK — zone de carte régionale adaptative avec hauteur minimale
+
+OK — 16 contrôles réussis, aucun échec
+
+### verify_map_trace_simplifier_budget.py.log
+OK  Douglas-Peucker exposes a deterministic finite work budget
+OK  budget scales by input size and is clamped at both bounds
+OK  each distance evaluation consumes budget before geometry work
+OK  tolerance retries have a hard pass ceiling
+OK  bounded fallback is invoked when DP budget or pass ceiling is exhausted
+OK  fallback has a linear bucket scan and caps output to requested points
+OK  both fast path and fallback preserve the exact source endpoints
+OK  fallback has a separate bounded evaluation counter
+OK  result diagnostics are immutable and expose DP/fallback work separately
+OK  total distance evaluation count uses saturating addition
+OK  primitive range stack avoids one int[] allocation per split
+OK  compatibility simplify API delegates to detailed contract
+OK  MapActivity uses detailed simplification and monotonic elapsed measurement
+OK  global render plan reserves endpoints for the bounded number of segments
+OK  render budget has a 250k-point/2k-segment worst-case test
+OK  antimeridian splitter has an early bounded API and preserves the historical API
+OK  bounded splitter tests a 10k crossing trace and proves early stop
+OK  MapActivity requests only the remaining overlay segment capacity
+OK  post-antimeridian compaction bounds synthetic crossing overhead while keeping endpoints
+OK  segmenter freezes each line before transfer and copies only its outer result list
+OK  segmenter result is independent of later caller mutation
+OK  CompactionResult is the single immutable deep-copy boundary retained by PreparedTrace
+OK  render budget tests include deterministic multi-segment property cases
+OK  prepared trace retains cost counters and fallback count
+OK  map import summary shows simplification observations to user
+OK  20k pathological input test checks bounded work and endpoints
+OK  no timing threshold makes the deterministic JVM regression flaky
+OK  benchmark exercises zigzag and smooth traces over four sizes
+OK  benchmark uses warmups and median of repeated measurements
+OK  benchmark checks point budget, operation budget and source endpoints
+OK  optional benchmark script compiles pure Java sources and never invokes Gradle
+OK  benchmark is not used as a wall-clock CI gate
+OK  workflow invokes deterministic simplifier budget verifier
+TOTAL: 33 contrôles, 33 réussis, 0 échec(s).
+
+### verify_map_viewport_retention.py.log
+OK — snapshot caméra déclaré final
+OK — champ caméra immuable présent : latitude
+OK — champ caméra immuable présent : longitude
+OK — champ caméra immuable présent : zoom
+OK — snapshot valide strictement les coordonnées et le zoom
+OK — contrat MapRenderer expose capture et restauration
+OK — Mapsforge capture le centre courant et le zoom réel
+OK — Mapsforge restaure centre et zoom sans animation
+OK — Mapsforge diffère la restauration avant layout et la capture restitue le pending
+OK — le viewport en attente est appliqué avant le fit initial Mapsforge
+OK — un recentrage explicite GNSS annule le viewport Mapsforge différé
+OK — placeholder conserve les coordonnées écran en double jusqu'à unproject
+OK — la projection inverse accepte et transmet les deux coordonnées en double
+OK — placeholder diffère l'application jusqu'à une taille mesurable
+OK — interactions manuelles et nouveau GPX invalident un viewport en attente
+OK — ViewModel conserve uniquement un MapViewportSnapshot
+OK — Activity capture le cadrage avant destruction du renderer
+OK — Activity restaure le cadrage et vide le snapshot consommé
+OK — ordre sûr : trace, cadrage restauré, puis position GNSS
+OK — capture avant renderer.destroy et uniquement si Activity non finissante
+OK — ViewModel ne retient aucun objet Android ou renderer
+OK — tests JVM couvrent limites, invalides, égalité et immutabilité
+OK — contrat de conservation du viewport cartographique vérifié
+
+### verify_offline_map_architecture.py.log
+OK - 135 fichiers Android analysés ; aucun moteur ou fournisseur de tuiles raster ; repli local et sélecteur local présents.
+
+### verify_recovery_integrity_audit.py.log
+OK  audit model is pure Java
+OK  audit model includes registry health distinctions
+OK  audit model covers checkpoint beyond EOF
+OK  audit model reports deferred verification when the I/O budget is exhausted
+OK  audit report exposes actual prefix bytes read
+OK  audit model cross-checks current journal and index
+OK  audit model detects duplicate segment/file ownership
+OK  audit model cross-checks publication and retention copies
+OK  audit findings distinguish severity and carry only redacted record keys
+OK  report explicitly states read-only and checkpoint-version limitations
+OK  report uses ephemeral opaque labels rather than short hashes
+OK  report text omits local paths and SAF URIs
+OK  reader bounds raw registry FileInputStream reads
+OK  reader has a global 128 MiB checkpoint digest budget
+OK  reader skips legacy checkpoint digests instead of rereading
+OK  reader reports budget-deferred anchors without claiming success
+OK  reader hashing is interruptible between bounded 32 KiB reads
+OK  reader chooses backup without restoring it
+OK  reader notes pending .new file
+OK  reader parses all four independent stores
+OK  reader does not use AtomicFile
+OK  reader does not write or delete state
+OK  reader confines leaf files to canonical external root
+OK  exporter confines a canonical dedicated child directory
+OK  exporter enforces a maximum report size
+OK  exporter serializes publication and uses collision-resistant final names
+OK  exporter syncs temporary content before atomic same-directory rename
+OK  exporter publishes through app FileProvider authority
+OK  exporter cleanup is age-based and confined to owned files
+OK  FileProvider exposes only the dedicated report cache subpath
+OK  audit button is present and at least 48dp
+OK  activity binds explicit audit button
+OK  audit runs on existing IO executor
+OK  activity lets onDestroy interrupt audit I/O
+OK  export write and fsync run on IO executor, not synchronously on UI
+OK  export worker handles executor rejection and reports progress
+OK  report dialog uses redacted text and explicit share action
+OK  share intent grants read-only content URI
+OK  audit copy strings exist
+OK  tests cover EOF, index mismatch, collisions and redaction
+OK  tests cover publication and retention local copy length/existence
+OK  tests cover global budget, legacy skip and thread interruption
+OK  exporter tests cover URI publication, collision, symlink confinement and expired cleanup
+OK  CI invokes the integrity audit verifier
+TOTAL: 44 contrôles, 44 réussis, 0 échec(s).
+
+### verify_satellite_freshness_presentation.py.log
+OK — la classification distingue absence, fraîcheur, péremption, horloge future et fenêtre invalide
+OK — le calcul de fraîcheur réutilise le contrat du snapshot et refuse les âges négatifs
+OK — la vue utilise la même fenêtre dynamique que le jugement de fix du service
+OK — les cinq états de fraîcheur ont un rendu explicite
+OK — une note visible précise l'âge et le caractère historique des données
+OK — le bandeau compact ne présente pas un compteur périmé comme actuel
+OK — le layout réserve une ligne dédiée à la fraîcheur des données satellites
+OK — ressource de statut présente : satellite_status_waiting
+OK — ressource de statut présente : satellite_status_stale
+OK — ressource de statut présente : satellite_status_clock_inconsistent
+OK — ressource de statut présente : satellite_status_freshness_unavailable
+OK — ressource de statut présente : hud_sats_stale
+OK — ressource de statut présente : position_last_known_recording
+OK — ressource de statut présente : position_last_known_not_recording
+OK — ressource de statut présente : position_last_known_age_unknown
+OK — l'âge de la dernière position valide est affiché depuis le tracker monotone
+OK — aucune réduction d'opacité ne détruit le contraste des coordonnées conservées
+OK — contrat de fraîcheur inclus dans GitHub Actions
+OK : contrat de fraîcheur/presentation satellites vérifié.
+
+### verify_storage_diagnostics.py.log
+OK — les errno Android ENOSPC/EDQUOT/EROFS/EACCES/EPERM/EIO sont classés explicitement
+OK — la traversée des causes est bornée et protégée contre les cycles
+OK — les causes de panne stockage ont des catégories distinctes
+OK — le diagnostic fournit un contexte sans divulguer le chemin privé
+OK — le compteur sync-confirmé n'avance qu'après le succès du helper sync instrumenté
+OK — les lignes postérieures au dernier sync sont signalées comme non confirmées
+OK — l'échec du sync final remonte au callback de fermeture
+OK — TrackingState expose un compteur sync-confirmé borné au sérialisé
+OK — le service transmet la preuve sync et distingue une fermeture incertaine
+OK — l'écran Expert sépare lignes sérialisées et lignes sync-confirmées
+OK — les chemins GPX, CSV, nettoyage et récupération affichent les classes d'erreur stockage
+OK — les tests couvrent les errno et causes imbriquées
+OK — un échec injecté du sync final n'est jamais présenté comme durable
+OK — la garde R4.21 est exécutée par GitHub Actions
+OK : contrats statiques de classification stockage et observabilité de durabilité R4.21 vérifiés.
+
+### verify_text_contrast.py.log
+OK — les palettes claire et sombre déclarent les mêmes noms de couleurs
+OK — jeton texte gps_text_warning défini en mode clair
+OK — surface gps_bg définie en mode clair
+OK — clair gps_text_warning sur gps_bg : 6.47:1 (minimum 4.50:1)
+OK — surface gps_card définie en mode clair
+OK — clair gps_text_warning sur gps_card : 5.63:1 (minimum 4.50:1)
+OK — jeton texte gps_text_error défini en mode clair
+OK — surface gps_bg définie en mode clair
+OK — clair gps_text_error sur gps_bg : 6.22:1 (minimum 4.50:1)
+OK — surface gps_card définie en mode clair
+OK — clair gps_text_error sur gps_card : 5.41:1 (minimum 4.50:1)
+OK — jeton texte gps_text_success défini en mode clair
+OK — surface gps_bg définie en mode clair
+OK — clair gps_text_success sur gps_bg : 7.48:1 (minimum 4.50:1)
+OK — surface gps_card définie en mode clair
+OK — clair gps_text_success sur gps_card : 6.52:1 (minimum 4.50:1)
+OK — jeton texte gps_text_warning défini en mode sombre
+OK — surface gps_bg définie en mode sombre
+OK — sombre gps_text_warning sur gps_bg : 12.46:1 (minimum 4.50:1)
+OK — surface gps_card définie en mode sombre
+OK — sombre gps_text_warning sur gps_card : 11.02:1 (minimum 4.50:1)
+OK — jeton texte gps_text_error défini en mode sombre
+OK — surface gps_bg définie en mode sombre
+OK — sombre gps_text_error sur gps_bg : 6.47:1 (minimum 4.50:1)
+OK — surface gps_card définie en mode sombre
+OK — sombre gps_text_error sur gps_card : 5.72:1 (minimum 4.50:1)
+OK — jeton texte gps_text_success défini en mode sombre
+OK — surface gps_bg définie en mode sombre
+OK — sombre gps_text_success sur gps_bg : 8.56:1 (minimum 4.50:1)
+OK — surface gps_card définie en mode sombre
+OK — sombre gps_text_success sur gps_card : 7.57:1 (minimum 4.50:1)
+OK — aucun accent décoratif de signal n'est directement utilisé comme couleur de texte
+OK — le bandeau du fix utilise les jetons sémantiques texte success/warning/error
+OK : palette de texte conforme au seuil WCAG AA vérifiée.
+
+### verify_tracking_gga_snapshot.py.log
+OK — modèle GGA immuable déclaré final
+OK — champ du snapshot GGA présent : fixQuality
+OK — champ du snapshot GGA présent : qualityLabel
+OK — champ du snapshot GGA présent : satellitesReported
+OK — champ du snapshot GGA présent : hdop
+OK — champ du snapshot GGA présent : elapsedMs
+OK — une seule référence volatile publie la phrase GGA
+OK — publication atomique de la qualité, du HDOP, du nombre et de la date
+OK — une phrase GGA valide est publiée une seule fois
+OK — aucune publication GGA fractionnée dans le service : state.setFixQuality(gga.qualityLabel()
+OK — aucune publication GGA fractionnée dans le service : state.setGgaHdop(gga.hdop
+OK — MainActivity capture et utilise une unique GGA pour le label et le HDOP de secours
+OK — MainActivity n'assemble plus des getters GGA séparés : state.getFreshFixQuality(
+OK — MainActivity n'assemble plus des getters GGA séparés : state.getFreshGgaHdop(
+OK — GGA reste une source de secours distincte du HDOP GSA
+OK — contrat GGA exécuté par GitHub Actions
+OK : contrat statique GGA vérifié.
+
+### verify_tracking_position_snapshot.py.log
+OK — modèle de position dédié déclaré final
+OK — champ immuable de position présent : hasFix
+OK — champ immuable de position présent : latitude
+OK — champ immuable de position présent : longitude
+OK — champ immuable de position présent : altitude
+OK — champ immuable de position présent : accuracy
+OK — champ immuable de position présent : speedMps
+OK — champ immuable de position présent : bearingDeg
+OK — champ immuable de position présent : hasAltitudeFix
+OK — publication par une unique référence volatile
+OK — lecteur obtient une référence immuable cohérente
+OK — publication synchronisée, validation du candidat et conservation atomique de la dernière altitude fiable
+OK — invalidation du fix publiée en un seul snapshot sans effacer les coordonnées
+OK — nouvelle session publie atomiquement un snapshot vide
+OK — le constructeur snapshot refuse les altitudes non finies ou hors bornes
+OK — TrackingService publie chaque fix accepté en une seule opération
+OK — perte de fix et suspension publient leur état cohérent sans écriture séparée
+OK — aucune publication du fix en champs séparés dans TrackingService : state.setHasFix(
+OK — aucune publication du fix en champs séparés dans TrackingService : state.setLatitude(
+OK — aucune publication du fix en champs séparés dans TrackingService : state.setLongitude(
+OK — aucune publication du fix en champs séparés dans TrackingService : state.setAltitude(
+OK — aucune publication du fix en champs séparés dans TrackingService : state.setAccuracy(
+OK — aucune publication du fix en champs séparés dans TrackingService : state.setSpeedMps(
+OK — aucune publication du fix en champs séparés dans TrackingService : state.setBearingDeg(
+OK — MainActivity lit des instantanés de position
+OK — MainActivity ne relit pas séparément les champs position : state.getLatitude(
+OK — MainActivity ne relit pas séparément les champs position : state.getLongitude(
+OK — MainActivity ne relit pas séparément les champs position : state.getAltitude(
+OK — MainActivity ne relit pas séparément les champs position : state.getAccuracy(
+OK — MainActivity ne relit pas séparément les champs position : state.getSpeedMps(
+OK — MainActivity ne relit pas séparément les champs position : state.getBearingDeg(
+OK — MainActivity ne relit pas séparément les champs position : state.hasAltitudeFix(
+OK — MainActivity ne relit pas séparément les champs position : st.getLatitude(
+OK — MainActivity ne relit pas séparément les champs position : st.getLongitude(
+OK — MapActivity lit des instantanés de position
+OK — MapActivity ne relit pas séparément les champs position : state.getLatitude(
+OK — MapActivity ne relit pas séparément les champs position : state.getLongitude(
+OK — MapActivity ne relit pas séparément les champs position : state.getAltitude(
+OK — MapActivity ne relit pas séparément les champs position : state.getAccuracy(
+OK — MapActivity ne relit pas séparément les champs position : state.getSpeedMps(
+OK — MapActivity ne relit pas séparément les champs position : state.getBearingDeg(
+OK — MapActivity ne relit pas séparément les champs position : state.hasAltitudeFix(
+OK — MapActivity ne relit pas séparément les champs position : st.getLatitude(
+OK — MapActivity ne relit pas séparément les champs position : st.getLongitude(
+OK — le bandeau et les données détaillées utilisent le même snapshot de rendu
+OK — datum et calculs astronomiques utilisent le snapshot du rendu courant
+OK — le contrôle statique du snapshot est exécuté par GitHub Actions
+OK : contrat statique LOT 8C-R4.1 vérifié.
+
+### verify_tracking_receiver_dop_snapshot.py.log
+OK — analyseur Java du vérificateur respecte parenthèses, tableaux et chaînes
+OK — modèle immuable de trame GSA déclaré final
+OK — champ immuable GSA présent : hdop
+OK — champ immuable GSA présent : vdop
+OK — champ immuable GSA présent : pdop
+OK — champ immuable GSA présent : fixType
+OK — champ immuable GSA présent : elapsedMs
+OK — une seule référence volatile publie DOP, dimension et horodatage
+OK — les lecteurs capturent une seule trame GSA immuable
+OK — le producteur remplace atomiquement les cinq champs de la trame GSA
+OK — fraîcheur DOP et dimension évaluée depuis le même horodatage
+OK — TrackingService capture le snapshot GSA une fois par callback position
+OK — décision d'altitude et métadonnée HDOP GPX utilisent la même trame GSA
+OK — TrackingService ne relit pas séparément un champ de la trame GSA : state.getFreshNmeaFixType(
+OK — TrackingService ne relit pas séparément un champ de la trame GSA : state.getFreshRxHdop(
+OK — TrackingService ne relit pas séparément un champ de la trame GSA : state.getFreshRxVdop(
+OK — TrackingService ne relit pas séparément un champ de la trame GSA : state.getFreshRxPdop(
+OK — MainActivity capture un snapshot GSA par rendu
+OK — bandeau et écran utilisent le même snapshot GSA du rendu
+OK — MainActivity ne relit pas séparément un champ GSA : state.getFreshNmeaFixType(
+OK — MainActivity ne relit pas séparément un champ GSA : state.getFreshRxHdop(
+OK — MainActivity ne relit pas séparément un champ GSA : state.getFreshRxVdop(
+OK — MainActivity ne relit pas séparément un champ GSA : state.getFreshRxPdop(
+OK — le contrat snapshot GSA est exécuté par GitHub Actions
+OK : contrat statique LOT 8C-R4.2 vérifié.
+
+### verify_tracking_satellite_snapshot.py.log
+OK — modèle satellite immuable déclaré final
+OK — champ du snapshot satellite présent : satellites
+OK — champ du snapshot satellite présent : seen
+OK — champ du snapshot satellite présent : used
+OK — champ du snapshot satellite présent : activeConstellations
+OK — champ du snapshot satellite présent : bestCn0
+OK — champ du snapshot satellite présent : bandCounters
+OK — champ du snapshot satellite présent : calculatedDop
+OK — champ du snapshot satellite présent : elapsedMs
+OK — la liste et ses entrées immuables ne sont pas modifiables par les lecteurs
+OK — une seule référence volatile publie le statut satellites
+OK — publication atomique du statut et de ses dérivés
+OK — liste, compteurs, bandes observées et DOP sont publiés depuis le même callback
+OK — décision de fix utilise un seul statut satellite daté
+OK — aucune publication satellite fractionnée en production : state.replaceSatellites(list);
+OK — aucune publication satellite fractionnée en production : state.setSatellitesSeen(status.getSatelliteCount());
+OK — aucune publication satellite fractionnée en production : state.setSatellitesUsed(used);
+OK — aucune publication satellite fractionnée en production : state.setActiveConstellations(
+OK — aucune publication satellite fractionnée en production : state.setMaxCn0(best);
+OK — aucune publication satellite fractionnée en production : state.setBandCounters(BandSupport.bandCounters(list));
+OK — aucune publication satellite fractionnée en production : state.setCalcDop(DopCalculator.compute(list)
+OK — HUD, compteurs, liste et DOP du rendu partagent le même snapshot
+OK — contrat satellite exécuté par GitHub Actions
+OK : contrat statique satellite vérifié.
+
+### verify_tracking_service_lifecycle.py.log
+OK  stopRequested is volatile
+OK  RecordingSegment exists
+OK  RecordingSegment delegates lifecycle to GpxSegmentIoState
+OK  RecordingSegment has no duplicated terminal flags
+OK  isOpening is synchronized
+OK  markReady is synchronized
+OK  failOpen is synchronized
+OK  markOpenFailed is synchronized
+OK  markWriteFailed is synchronized
+OK  canWrite is synchronized
+OK  isAcceptingPoints is synchronized
+OK  isClosed is synchronized
+OK  hasOpenFailed is synchronized
+OK  hasWriteFailed is synchronized
+OK  stopAcceptingPoints is synchronized
+OK  finishClose is synchronized
+OK  phase is synchronized
+OK  phase model contains expected states
+OK  write failure disables point acceptance
+OK  late open cannot restore READY after a published write failure
+OK  open transaction failure is handled after READY
+OK  appendPoint rejects non-accepting segments
+OK  appendPoint records write failure when queue post fails
+OK  writer exceptions mark shared state failed
+OK  close stops point acceptance before FIFO close
+OK  close worker finishes shared state
+OK  closed state is terminal
+OK  session snapshot captures stable identity
+OK  delayed session write checks identity before AtomicFile
+OK  shutdown installs file FIFO drain barrier
+OK  final session persist precedes metadata quit
+OK  clean and publish workers are also shut down
+OK  segment lifecycle test covers open/write/close races
+OK  segment lifecycle stress test covers concurrent transitions
+OK  crash matrix test exists
+OK  crash matrix includes idempotent retry
+OK  crash matrix protects current session from old acknowledgement
+OK  CI invokes the lifecycle verifier
+TOTAL: 38 contrôles, 38 réussis, 0 échec(s).
+
+### verify_ui_accessibility.py.log
+=== Cibles tactiles et layouts ===
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_expert.xml / cbCsvTime
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_expert.xml / cbCsvSignal
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_expert.xml / cbCsvDoppler
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_expert.xml / cbCsvPhase
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_expert.xml / cbCsvNmea
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_expert.xml / cbFullTracking
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_expert.xml / btnLog
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_expert.xml / btnClear
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_expert.xml / btnSave
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_expert.xml / btnExpertTabMeasurements
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_expert.xml / btnExpertTabNmea
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_expert.xml / btnNmeaClear
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_main.xml / btnToggle
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_main.xml / btnReset
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_main.xml / btnMap
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_main.xml / btnAgps
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_main.xml / btnGpx
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_main.xml / btnSettings
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_main.xml / btnExpert
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_main.xml / btnRetryRecovery
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_main.xml / spDatum
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_main.xml / spSatFilter
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_map.xml / btnMapLoad
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_map.xml / btnMapFollow
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_map.xml / btnMapOffline
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_map.xml / btnMapStyle
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_map.xml / btnMapOrientation
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_map.xml / btnMapCancelImport
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_offline_maps.xml / btnOfflineBack
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_offline_maps.xml / btnOfflineUp
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_offline_maps.xml / btnOfflineRefresh
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_offline_maps.xml / etOfflineMapSearch
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_offline_maps.xml / btnOfflineMapView
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_offline_maps.xml / btnOfflineMapReset
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_offline_maps.xml / btnOfflineCancelDownload
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_recovery_management.xml / btnRefreshRetention
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_recovery_management.xml / btnCloseRetention
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_recovery_management.xml / btnIntegrityAudit
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_settings.xml / rbUnitsMetric
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_settings.xml / rbUnitsImperial
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_settings.xml / rbUnitsNautical
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_settings.xml / cbVoiceAlert
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_settings.xml / spVoiceRepeat
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_settings.xml / spVoiceMax
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_settings.xml / cbVoiceRecovery
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_settings.xml / spTrackMode
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_settings.xml / spMinDistance
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_settings.xml / spMinTime
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_settings.xml / cbPostProcess
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_settings.xml / spPpTolerance
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_settings.xml / rbThemeSystem
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_settings.xml / rbThemeLight
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_settings.xml / rbThemeDark
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_settings.xml / rbContinue
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_settings.xml / rbKeepOn
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_settings.xml / rbSuspend
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_settings.xml / rbGpx11
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_settings.xml / rbGpx10
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_settings.xml / rbDestDownload
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_settings.xml / rbDestDocuments
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_settings.xml / rbDestApp
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_settings.xml / btnChooseFolder
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_settings.xml / btnShareLatest
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_settings.xml / btnManageRecovered
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_settings.xml / rbNorthMagnetic
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_settings.xml / rbNorthTrue
+OK — cible tactile >= 48dp : app/src/main/res/layout/activity_settings.xml / btnCloseSettings
+OK — cible tactile >= 48dp : app/src/main/res/layout-sw600dp/activity_expert.xml / cbCsvTime
+OK — cible tactile >= 48dp : app/src/main/res/layout-sw600dp/activity_expert.xml / cbCsvSignal
+OK — cible tactile >= 48dp : app/src/main/res/layout-sw600dp/activity_expert.xml / cbCsvDoppler
+OK — cible tactile >= 48dp : app/src/main/res/layout-sw600dp/activity_expert.xml / cbCsvPhase
+OK — cible tactile >= 48dp : app/src/main/res/layout-sw600dp/activity_expert.xml / cbCsvNmea
+OK — cible tactile >= 48dp : app/src/main/res/layout-sw600dp/activity_expert.xml / cbFullTracking
+OK — cible tactile >= 48dp : app/src/main/res/layout-sw600dp/activity_expert.xml / btnLog
+OK — cible tactile >= 48dp : app/src/main/res/layout-sw600dp/activity_expert.xml / btnClear
+OK — cible tactile >= 48dp : app/src/main/res/layout-sw600dp/activity_expert.xml / btnSave
+OK — cible tactile >= 48dp : app/src/main/res/layout-sw600dp/activity_expert.xml / btnExpertTabMeasurements
+OK — cible tactile >= 48dp : app/src/main/res/layout-sw600dp/activity_expert.xml / btnExpertTabNmea
+OK — cible tactile >= 48dp : app/src/main/res/layout-sw600dp/activity_expert.xml / btnNmeaClear
+
+=== Écran Expert adaptatif ===
+OK — tous les identifiants attendus présents dans l'écran Expert téléphone
+OK — tous les identifiants attendus présents dans l'écran Expert tablette
+OK — même contrat d'identifiants entre les deux variantes Expert
+OK — onglets Mesures/NMEA visibles sur téléphone
+OK — panneau NMEA initialement masqué sur téléphone, accessible par son onglet
+OK — panneau Mesures initialement visible sur téléphone
+OK — onglets masqués en double panneau tablette
+OK — panneaux Mesures et NMEA juxtaposés sur tablette
+OK — texte technique tvMeasurements >= 12sp sur téléphone
+OK — texte technique tvNmea >= 12sp sur téléphone
+
+=== Vues Canvas et navigation accessible ===
+OK — SkyView.java focalisable au clavier/lecteur d'écran
+OK — SkyView.java exposée à l'accessibilité
+OK — SkyView.java possède une description dynamique
+OK — CompassView.java focalisable au clavier/lecteur d'écran
+OK — CompassView.java exposée à l'accessibilité
+OK — CompassView.java possède une description dynamique
+OK — SevenSegmentView.java focalisable au clavier/lecteur d'écran
+OK — SevenSegmentView.java exposée à l'accessibilité
+OK — SevenSegmentView.java possède une description dynamique
+OK — MapRegionSelectionView.java focalisable au clavier/lecteur d'écran
+OK — MapRegionSelectionView.java exposée à l'accessibilité
+OK — MapRegionSelectionView.java possède une description dynamique
+OK — la carte régionale annonce une alternative textuelle sous forme de liste
+OK — la boussole possède un état accessible avant la première mesure
+OK — les textes de la boussole tiennent compte de l'échelle de police système
+
+=== Contrat du thème et des activités ===
+OK — thème appliqué via AppCompatDelegate, sans updateConfiguration dépréciée
+OK — MainActivity.java participe au contrat AppCompat DayNight
+OK — ExpertActivity.java participe au contrat AppCompat DayNight
+OK — SettingsActivity.java participe au contrat AppCompat DayNight
+OK — RecoveryManagementActivity.java participe au contrat AppCompat DayNight
+OK — MapActivity.java participe au contrat AppCompat DayNight
+OK — OfflineMapsActivity.java participe au contrat AppCompat DayNight
+
+=== Boutons dynamiques ===
+OK — boutons dynamiques du catalogue mesurés en 48dp
+OK — bouton de vérification des copies récupérées mesuré en 48dp
+
+OK — 113 contrôles réussis, aucun échec

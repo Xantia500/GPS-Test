@@ -1,0 +1,6 @@
+MAJ41 — contrôles annexes sur archive R4.27 exacte
+- python3 -m py_compile tools/*.py : PASS
+- Parsing ElementTree des XML sous app/src/main : 23/23 PASS
+- Parsing YAML .github/workflows/android-build.yml : PASS
+- Jobs détectés : android, gpx-xsd
+- Compilation Android/Gradle/Lint : NON EXÉCUTÉS (conformément à la demande)
