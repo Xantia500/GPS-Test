@@ -95,6 +95,17 @@
     <string name="data_share_failed">Aucune trace à partager.</string>
     <string name="btn_manage_recovered">GÉRER LES TRACES RÉCUPÉRÉES</string>
     <string name="retention_settings_intro">Consulter les copies de récupération publiées, leurs échéances et leur état. Cet écran ne supprime aucun fichier.</string>
+    <string name="integrity_audit_run">AUDITER L’INTÉGRITÉ DES TRACES</string>
+    <string name="integrity_audit_title">Audit d’intégrité GPS-Test</string>
+    <string name="integrity_audit_share">PARTAGER LE RAPPORT EXPURGÉ</string>
+    <string name="integrity_audit_close">FERMER</string>
+    <string name="integrity_audit_running">Audit en lecture seule en cours…</string>
+    <string name="integrity_audit_unavailable">L’audit n’a pas pu être démarré. Aucun registre ni fichier n’a été modifié.</string>
+    <string name="integrity_audit_share_failed">Le rapport n’a pas pu être exporté. Les fichiers et registres de récupération restent inchangés.</string>
+    <string name="integrity_audit_completed">Audit terminé : %1$d erreur(s), %2$d avertissement(s), %3$d information(s). Aucun fichier ni registre n’a été modifié.</string>
+    <string name="integrity_audit_chooser">Partager le rapport d’intégrité expurgé</string>
+    <string name="integrity_audit_subject">Rapport d’intégrité GPS-Test</string>
+
     <string name="retention_screen_title">TRACES RÉCUPÉRÉES</string>
     <string name="retention_refresh">ACTUALISER</string>
     <string name="retention_screen_intro">Copies GPX reconstruites depuis un checkpoint durable et publiées dans un dossier SAF. Cet écran consulte le registre local ; il ne modifie ni les fichiers ni les registres.</string>

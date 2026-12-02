@@ -6,6 +6,24 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 JAVA = ROOT / "app/src/main/java/com/example/gpstest"
+REQUIRED_FILES = {
+    "RecoveryIntegrityAudit.java": JAVA / "RecoveryIntegrityAudit.java",
+    "RecoveryIntegrityAuditReader.java": JAVA / "RecoveryIntegrityAuditReader.java",
+    "IntegrityAuditExporter.java": JAVA / "IntegrityAuditExporter.java",
+    "RecoveryManagementActivity.java": JAVA / "RecoveryManagementActivity.java",
+    "RecoveryIntegrityAuditTest.java": ROOT / "tests/RecoveryIntegrityAuditTest.java",
+    "android-build.yml": ROOT / ".github/workflows/android-build.yml",
+    "activity_recovery_management.xml": ROOT / "app/src/main/res/layout/activity_recovery_management.xml",
+    "file_paths.xml": ROOT / "app/src/main/res/xml/file_paths.xml",
+    "strings.xml": ROOT / "app/src/main/res/values/strings.xml",
+}
+missing = [label for label, path in REQUIRED_FILES.items() if not path.is_file()]
+if missing:
+    print("ERREUR : intégration de l'audit d'intégrité GPX incomplète.")
+    for label in missing:
+        print(f"  - fichier requis absent : {label}")
+    print("Appliquer le correctif de réalignement de l'audit GPX à la racine du dépôt, puis relancer ce contrôle.")
+    raise SystemExit(2)
 MODEL = (JAVA / "RecoveryIntegrityAudit.java").read_text(encoding="utf-8")
 READER = (JAVA / "RecoveryIntegrityAuditReader.java").read_text(encoding="utf-8")
 EXPORTER = (JAVA / "IntegrityAuditExporter.java").read_text(encoding="utf-8")

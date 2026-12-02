@@ -1,6 +1,8 @@
 package com.example.gpstest;
 
 import android.content.Context;
+import android.content.ClipData;
+import android.content.Intent;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -12,9 +14,12 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.Toast;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AlertDialog;
 
 import java.io.IOException;
 import java.text.DateFormat;
@@ -52,6 +57,7 @@ public final class RecoveryManagementActivity extends AppCompatActivity {
     private ProgressBar progress;
     private LinearLayout rowsContainer;
     private Button btnRefresh;
+    private Button btnIntegrityAudit;
 
     private static final class DisplayRow {
         final RecoveryRetentionPresentation.Row row;
@@ -80,9 +86,11 @@ public final class RecoveryManagementActivity extends AppCompatActivity {
         progress = findViewById(R.id.pbRetentionLoading);
         rowsContainer = findViewById(R.id.containerRetentionEntries);
         btnRefresh = findViewById(R.id.btnRefreshRetention);
+        btnIntegrityAudit = findViewById(R.id.btnIntegrityAudit);
         Button btnClose = findViewById(R.id.btnCloseRetention);
 
         btnRefresh.setOnClickListener(view -> refreshRegistry());
+        btnIntegrityAudit.setOnClickListener(view -> runIntegrityAudit());
         btnClose.setOnClickListener(view -> finish());
     }
 
@@ -101,6 +109,7 @@ public final class RecoveryManagementActivity extends AppCompatActivity {
         if (!verifyingPublications.isEmpty() || !loading.compareAndSet(false, true)) return;
         progress.setVisibility(View.VISIBLE);
         btnRefresh.setEnabled(false);
+        btnIntegrityAudit.setEnabled(false);
         tvStatus.setText(R.string.retention_loading);
         tvEmpty.setVisibility(View.GONE);
         io.execute(() -> {
@@ -139,6 +148,7 @@ public final class RecoveryManagementActivity extends AppCompatActivity {
                 if (isFinishing() || isDestroyed()) return;
                 progress.setVisibility(View.GONE);
                 btnRefresh.setEnabled(verifyingPublications.isEmpty());
+                btnIntegrityAudit.setEnabled(verifyingPublications.isEmpty());
                 if (resultError != null || resultSummary == null) {
                     tvStatus.setText(getString(R.string.retention_registry_error, resultError));
                     tvSummary.setText(R.string.retention_no_summary_on_error);
@@ -149,6 +159,86 @@ public final class RecoveryManagementActivity extends AppCompatActivity {
                 renderSummary(resultSummary, resultRows);
             });
         });
+    }
+
+    /** Audit croisé sans effet de bord ; les lectures .bak/.new ne restaurent rien. */
+    private void runIntegrityAudit() {
+        if (!verifyingPublications.isEmpty() || !loading.compareAndSet(false, true)) return;
+        progress.setVisibility(View.VISIBLE);
+        btnRefresh.setEnabled(false);
+        btnIntegrityAudit.setEnabled(false);
+        tvStatus.setText(R.string.integrity_audit_running);
+        Context app = getApplicationContext();
+        try {
+            io.execute(() -> {
+                RecoveryIntegrityAudit.Report report = null;
+                RuntimeException error = null;
+                try {
+                    report = RecoveryIntegrityAuditReader.read(app);
+                } catch (RuntimeException failure) {
+                    error = failure;
+                }
+                final RecoveryIntegrityAudit.Report result = report;
+                final RuntimeException failure = error;
+                main.post(() -> {
+                    loading.set(false);
+                    if (isFinishing() || isDestroyed()) return;
+                    progress.setVisibility(View.GONE);
+                    btnRefresh.setEnabled(verifyingPublications.isEmpty());
+                    btnIntegrityAudit.setEnabled(verifyingPublications.isEmpty());
+                    if (failure != null || result == null) {
+                        tvStatus.setText(R.string.integrity_audit_unavailable);
+                        return;
+                    }
+                    tvStatus.setText(getString(R.string.integrity_audit_completed,
+                            result.errorCount, result.warningCount, result.infoCount));
+                    showIntegrityAuditReport(result);
+                });
+            });
+        } catch (RuntimeException rejected) {
+            loading.set(false);
+            progress.setVisibility(View.GONE);
+            btnRefresh.setEnabled(true);
+            btnIntegrityAudit.setEnabled(true);
+            tvStatus.setText(R.string.integrity_audit_unavailable);
+        }
+    }
+
+    private void showIntegrityAuditReport(RecoveryIntegrityAudit.Report report) {
+        TextView content = new TextView(this);
+        content.setText(report.toRedactedText());
+        content.setTextColor(color(R.color.gps_text));
+        content.setTextSize(12);
+        content.setTextIsSelectable(true);
+        int padding = dp(14);
+        content.setPadding(padding, padding, padding, padding);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.integrity_audit_title)
+                .setView(scroll)
+                .setPositiveButton(R.string.integrity_audit_share, (shown, which) -> shareIntegrityAudit(report))
+                .setNegativeButton(R.string.integrity_audit_close, null)
+                .create();
+        dialog.show();
+    }
+
+    private void shareIntegrityAudit(RecoveryIntegrityAudit.Report report) {
+        try {
+            Uri uri = IntegrityAuditExporter.export(getApplicationContext(), report);
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_SUBJECT, getString(R.string.integrity_audit_subject));
+            send.putExtra(Intent.EXTRA_TEXT, getString(R.string.integrity_audit_subject));
+            send.putExtra(Intent.EXTRA_STREAM, uri);
+            send.setClipData(ClipData.newUri(getContentResolver(),
+                    getString(R.string.integrity_audit_title), uri));
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(send, getString(R.string.integrity_audit_chooser)));
+        } catch (Exception failure) {
+            Toast.makeText(this, R.string.integrity_audit_share_failed, Toast.LENGTH_LONG).show();
+        }
     }
 
     private void renderSummary(RecoveryRetentionPolicy.Summary summary,

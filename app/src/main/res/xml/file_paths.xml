@@ -26,7 +26,11 @@
     <external-files-path
         name="traces"
         path="." />
-    <!-- Le code n'émet une URI que pour un GPX/CSV régulier directement
-         situé dans le dossier d'export. Le stockage interne privé n'est pas
-         exposé par ce provider. -->
+    <!-- Rapports expurgés d'intégrité : cache dédié, sans accès au reste du cache. -->
+    <cache-path
+        name="integrity_audit"
+        path="integrity-audit/" />
+    <!-- Le chemin externe sert aux GPX/CSV explicitement autorisés ; le cache
+         ne partage que les rapports d'intégrité expurgés de son sous-dossier.
+         Aucun registre interne privé n'est exposé par ce provider. -->
 </paths>
