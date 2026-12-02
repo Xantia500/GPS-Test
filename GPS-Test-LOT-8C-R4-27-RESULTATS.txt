@@ -1,0 +1,44 @@
+GPS-Test — LOT 8C-R4.27 / MAJ38 — Résultats du 2 décembre 2026
+
+BASE
+----
+R4.26 réaligné SHA-256 + audit GPX.
+Archive : GPS-Test-LOT-8C-R4-26-PROJET-COMPLET-AUDIT-GPX-ALIGNE-2026-12-02.zip
+SHA-256 : b82fe728bb5e51f107d9d4401f95ce2065896fb0275570456132cd4232975bc5
+Compilation Android R4.26 réaligné : confirmée par l'utilisateur.
+
+BANC JVM
+--------
+Commande : bash tools/run_jvm_tests.sh
+Résultat : 73 suites / 2 856 assertions / 0 échec.
+
+VÉRIFICATEURS STATIQUES
+-----------------------
+34 scripts tools/verify_*.py exécutés individuellement en trois groupes : 34/34 réussis.
+verify_recovery_integrity_audit.py : 44/44.
+verify_checkpoint_sha256.py : 43/43.
+verify_gpx_checkpoint_source_alignment.py : 34/34.
+verify_csv_worker_performance.py : 19/19.
+verify_tracking_service_lifecycle.py : 38/38.
+verify_map_activity_viewmodel.py : 26/26.
+python3 -m py_compile tools/*.py : réussi.
+YAML workflow : parsing réussi ; jobs android et gpx-xsd.
+
+AUDITS STRUCTURELS
+------------------
+Android : 23 XML / 111 sources Java.
+Cartographie : 135 fichiers, aucun moteur raster/osmdroid actif.
+UI/accessibilité : 113 contrôles.
+
+LIMITES
+-------
+La limite de 128 MiB concerne les lectures de préfixes SHA pendant l'audit, pas les tailles des fichiers GPX.
+Un checkpoint différé par budget reste non vérifié et produit un avertissement.
+Les entrées historiques sans SHA ne sont pas re-hachées et restent non attestées.
+SHA-256 n'est pas une authentification HMAC.
+Les tests utilisent des stubs JVM ; aucune validation FileProvider/SAF/device réelle.
+
+VALIDATION ANDROID
+------------------
+R4.27 reste à compiler et linter par l'utilisateur via GitHub Actions.
+Aucun Gradle, assembleDebug, lintDebug, émulateur, ADB ou appareil n'a été lancé par l'assistant.

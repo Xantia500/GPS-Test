@@ -22,6 +22,8 @@ public final class RecoveryIntegrityAuditTest {
         publicationAndRetentionCopiesAreChecked();
         storeHealthAndDuplicateOwnershipAreReported();
         rawReaderDoesNotMutateStoresOrFiles();
+        readerHonorsGlobalDigestBudgetAndSkipsLegacyReads();
+        readerStopsWhenItsWorkerIsInterrupted();
         reportRedactsPrivateIdentifiersAndContent();
         System.out.printf("RecoveryIntegrityAuditTest : %d réussis, %d échoués%n", passed, failed);
         if (failed > 0) System.exit(1);
@@ -248,6 +250,85 @@ public final class RecoveryIntegrityAuditTest {
         }
     }
 
+    private static void readerHonorsGlobalDigestBudgetAndSkipsLegacyReads() {
+        File root = null;
+        try {
+            root = Files.createTempDirectory("gpstest-audit-budget-").toFile();
+            File internal = new File(root, "internal");
+            File external = new File(root, "external");
+            internal.mkdirs();
+            external.mkdirs();
+            TestContext context = new TestContext(internal, external);
+
+            byte[] firstBytes = new byte[64];
+            byte[] secondBytes = new byte[64];
+            for (int i = 0; i < firstBytes.length; i++) {
+                firstBytes[i] = (byte) (i + 1);
+                secondBytes[i] = (byte) (255 - i);
+            }
+            SessionJournal first = journal("budget-session-one", 1L, "budget-one.gpx", 64L);
+            first.setCheckpointAnchor(sha256(firstBytes, firstBytes.length));
+            SessionJournal second = journal("budget-session-two", 1L, "budget-two.gpx", 64L);
+            second.setCheckpointAnchor(sha256(secondBytes, secondBytes.length));
+            RecoveryRegistry registry = RecoveryRegistry.empty();
+            check(registry.upsert(first) && registry.upsert(second),
+                    "préparation des deux checkpoints bornés réussie");
+            Files.write(new File(internal, SessionJournal.FILE_NAME).toPath(),
+                    first.toText().getBytes(StandardCharsets.UTF_8));
+            Files.write(new File(internal, "recovery.registry").toPath(),
+                    registry.toText().getBytes(StandardCharsets.UTF_8));
+            Files.write(new File(external, first.file).toPath(), firstBytes);
+            Files.write(new File(external, second.file).toPath(), secondBytes);
+
+            RecoveryIntegrityAudit.Report bounded = RecoveryIntegrityAuditReader.read(context, 64L);
+            check(bounded.checkpointHashBytesRead == 64L,
+                    "le budget global comptabilise uniquement les octets effectivement hachés");
+            check(bounded.checkpointHashesDeferred == 1,
+                    "le second préfixe est différé lorsque le budget global est épuisé");
+            check(has(bounded, RecoveryIntegrityAudit.Code.CHECKPOINT_HASH_SKIPPED_BY_AUDIT_BUDGET),
+                    "un hash différé par budget produit un avertissement explicite");
+            check(bounded.toRedactedText().contains("checkpointHashBytesRead=64"),
+                    "le rapport exportable expose le volume réellement vérifié");
+            check(bounded.toRedactedText().contains("checkpointHashesDeferred=1"),
+                    "le rapport exportable expose les vérifications différées");
+
+            SessionJournal legacy = journal("legacy-no-hash-session", 2L, "legacy-no-hash.gpx", 64L);
+            RecoveryRegistry legacyRegistry = RecoveryRegistry.empty();
+            check(legacyRegistry.upsert(legacy), "checkpoint historique préparé sans empreinte");
+            Files.write(new File(internal, SessionJournal.FILE_NAME).toPath(),
+                    legacy.toText().getBytes(StandardCharsets.UTF_8));
+            Files.write(new File(internal, "recovery.registry").toPath(),
+                    legacyRegistry.toText().getBytes(StandardCharsets.UTF_8));
+            Files.write(new File(external, legacy.file).toPath(), firstBytes);
+            RecoveryIntegrityAudit.Report legacyReport = RecoveryIntegrityAuditReader.read(context, 1024L);
+            check(legacyReport.checkpointHashBytesRead == 0L,
+                    "les checkpoints legacy sans ancre ne déclenchent aucune relecture SHA inutile");
+            check(legacyReport.checkpointHashesDeferred == 0,
+                    "un checkpoint legacy est distingué d'un hash différé par budget");
+            check(has(legacyReport, RecoveryIntegrityAudit.Code.CHECKPOINT_HASH_UNATTESTED),
+                    "un checkpoint legacy reste explicitement non attesté");
+        } catch (Exception failure) {
+            check(false, "budget global de lecture SHA de l'audit : " + failure.getClass().getSimpleName());
+        } finally {
+            deleteTree(root);
+        }
+    }
+
+    private static void readerStopsWhenItsWorkerIsInterrupted() {
+        boolean interrupted = false;
+        try {
+            Thread.currentThread().interrupt();
+            RecoveryIntegrityAuditReader.read(null);
+        } catch (java.io.InterruptedIOException expected) {
+            interrupted = true;
+        } catch (Exception unexpected) {
+            check(false, "l'interruption du lecteur doit conserver son type IOException dédié");
+        } finally {
+            Thread.interrupted(); // Nettoie le flag du thread isolé du banc JVM.
+        }
+        check(interrupted, "un audit déjà interrompu s'arrête avant toute lecture de fichier");
+    }
+
     private static void reportRedactsPrivateIdentifiersAndContent() {
         SessionJournal privateJournal = journal("session-user-private-identifier", 6L,
                 "paris-2026-12-01-private.gpx", 100L);
@@ -332,11 +413,17 @@ public final class RecoveryIntegrityAuditTest {
     private static final class TestContext extends Context {
         private final File internal;
         private final File external;
+        private final File cache;
         TestContext(File internal, File external) {
+            this(internal, external, new File(internal, "cache"));
+        }
+        TestContext(File internal, File external, File cache) {
             this.internal = internal;
             this.external = external;
+            this.cache = cache;
         }
         @Override public File getFilesDir() { return internal; }
+        @Override public File getCacheDir() { return cache; }
         @Override public File getExternalFilesDir(String type) { return external; }
     }
 

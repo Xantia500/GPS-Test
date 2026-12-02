@@ -44,6 +44,7 @@ public final class RecoveryIntegrityAudit {
         RECOVERY_CHECKPOINT_MISSING,
         CHECKPOINT_HASH_UNATTESTED,
         CHECKPOINT_HASH_UNVERIFIABLE,
+        CHECKPOINT_HASH_SKIPPED_BY_AUDIT_BUDGET,
         CHECKPOINT_HASH_MISMATCH,
         CHECKPOINT_ANCHOR_DIVERGENCE,
         DUPLICATE_RECOVERY_SEGMENT,
@@ -86,16 +87,27 @@ public final class RecoveryIntegrityAudit {
         public final long lengthBytes;
         /** SHA-256 of the checkpoint prefix, empty when not computed. */
         public final String checkpointPrefixSha256;
+        /** Actual bytes read for this digest during this audit. */
+        public final long checkpointBytesHashed;
+        /** True when a valid anchor was not read because the global audit budget was exhausted. */
+        public final boolean checkpointHashSkippedByBudget;
 
         public FileFact(FileStatus status, long lengthBytes) {
-            this(status, lengthBytes, "");
+            this(status, lengthBytes, "", 0L, false);
         }
 
         public FileFact(FileStatus status, long lengthBytes, String checkpointPrefixSha256) {
+            this(status, lengthBytes, checkpointPrefixSha256, 0L, false);
+        }
+
+        public FileFact(FileStatus status, long lengthBytes, String checkpointPrefixSha256,
+                        long checkpointBytesHashed, boolean checkpointHashSkippedByBudget) {
             this.status = status == null ? FileStatus.CHECK_FAILED : status;
             this.lengthBytes = Math.max(-1L, lengthBytes);
             this.checkpointPrefixSha256 = checkpointPrefixSha256 == null
                     ? "" : checkpointPrefixSha256;
+            this.checkpointBytesHashed = Math.max(0L, checkpointBytesHashed);
+            this.checkpointHashSkippedByBudget = checkpointHashSkippedByBudget;
         }
     }
 
@@ -171,6 +183,10 @@ public final class RecoveryIntegrityAudit {
         public final int retentionCount;
         public final boolean readOnly;
         public final boolean legacyJournalUsed;
+        /** Total prefix bytes actually read for checkpoint verification. */
+        public final long checkpointHashBytesRead;
+        /** Number of files whose anchored checkpoint hash was deferred by the audit I/O budget. */
+        public final int checkpointHashesDeferred;
 
         private Report(Input input, List<Finding> findings) {
             capturedAtMs = input.capturedAtMs;
@@ -187,6 +203,15 @@ public final class RecoveryIntegrityAudit {
             recoveryCount = input.recoveries.size();
             publicationCount = input.publications.size();
             retentionCount = input.retentions.size();
+            long hashed = 0L;
+            int deferred = 0;
+            for (FileFact fact : input.files.values()) {
+                if (fact == null) continue;
+                hashed = saturatedAdd(hashed, fact.checkpointBytesHashed);
+                if (fact.checkpointHashSkippedByBudget) deferred++;
+            }
+            checkpointHashBytesRead = hashed;
+            checkpointHashesDeferred = deferred;
             readOnly = true;
             legacyJournalUsed = input.legacyJournalUsed;
         }
@@ -205,6 +230,8 @@ public final class RecoveryIntegrityAudit {
             out.append("recoveries=").append(recoveryCount).append('\n');
             out.append("publications=").append(publicationCount).append('\n');
             out.append("retentions=").append(retentionCount).append('\n');
+            out.append("checkpointHashBytesRead=").append(checkpointHashBytesRead).append('\n');
+            out.append("checkpointHashesDeferred=").append(checkpointHashesDeferred).append('\n');
             out.append("info=").append(infoCount).append('\n');
             out.append("warnings=").append(warningCount).append('\n');
             out.append("errors=").append(errorCount).append('\n');
@@ -223,7 +250,9 @@ public final class RecoveryIntegrityAudit {
             out.append("- Checkpoints without a SHA-256 anchor (including historical format 1–5 checkpoints and migrated legacy entries) are explicitly reported as unattested.\n");
             out.append("- Format 6 checkpoints with an anchor are checked against the exact current source prefix; a mismatch is an integrity error.\n");
             out.append("- SHA-256 is an unkeyed integrity anchor, not a MAC: it does not authenticate an attacker able to rewrite both the GPX and private journal/registry.\n");
-            out.append("- If the digest provider cannot clone its SHA-256 state, checkpoint snapshot fallback rereads the full prefix with bounded memory and may cost I/O on long tracks.\n");
+            out.append("- This audit reads at most 128 MiB of checkpoint prefixes in total; larger or later prefixes are deferred and reported as warnings, not treated as verified.\n");
+            out.append("- The audit checks only anchored checkpoints; legacy entries without a SHA-256 anchor are not reread for a digest.\n");
+            out.append("- An interrupted audit stops prefix hashing and does not produce a partial success report.\n");
             out.append("- SAF documents are not reopened by this audit; publication hashes describe the last successful publication read-back.\n");
             out.append("- FileDescriptor.sync success is not a hardware power-loss certification.\n");
             out.append("- GNSS point counters are not treated as proof of durable GPX bytes.\n");
@@ -373,6 +402,9 @@ public final class RecoveryIntegrityAudit {
         } else if (entry.safePrefixSha256.isEmpty()) {
             add(Code.CHECKPOINT_HASH_UNATTESTED, Severity.WARNING,
                     redactedKey(entry.file), entry.safeLengthBytes, -1L);
+        } else if (fact.checkpointHashSkippedByBudget) {
+            add(Code.CHECKPOINT_HASH_SKIPPED_BY_AUDIT_BUDGET, Severity.WARNING,
+                    redactedKey(entry.file), entry.safeLengthBytes, -1L);
         } else if (fact.checkpointPrefixSha256.isEmpty()) {
             add(Code.CHECKPOINT_HASH_UNVERIFIABLE, Severity.WARNING,
                     redactedKey(entry.file), entry.safeLengthBytes, -1L);
@@ -459,6 +491,11 @@ public final class RecoveryIntegrityAudit {
                         redactedKey(retention.publicationId), -1L, -1L);
             }
         }
+    }
+
+    private static long saturatedAdd(long left, long right) {
+        if (right <= 0L) return left;
+        return left > Long.MAX_VALUE - right ? Long.MAX_VALUE : left + right;
     }
 
     private void add(Code code, Severity severity, String key, long expected, long actual) {

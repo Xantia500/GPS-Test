@@ -31,6 +31,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -175,9 +176,11 @@ public final class RecoveryManagementActivity extends AppCompatActivity {
                 RuntimeException error = null;
                 try {
                     report = RecoveryIntegrityAuditReader.read(app);
-                } catch (RuntimeException failure) {
-                    error = failure;
+                } catch (IOException | RuntimeException failure) {
+                    error = failure instanceof RuntimeException
+                            ? (RuntimeException) failure : new IllegalStateException("Audit interrompu ou indisponible", failure);
                 }
+                if (Thread.currentThread().isInterrupted()) return;
                 final RecoveryIntegrityAudit.Report result = report;
                 final RuntimeException failure = error;
                 main.post(() -> {
@@ -224,19 +227,59 @@ public final class RecoveryManagementActivity extends AppCompatActivity {
         dialog.show();
     }
 
+    /** L'écriture et le fsync du rapport restent hors du thread UI. */
     private void shareIntegrityAudit(RecoveryIntegrityAudit.Report report) {
+        if (report == null || !loading.compareAndSet(false, true)) return;
+        progress.setVisibility(View.VISIBLE);
+        btnRefresh.setEnabled(false);
+        btnIntegrityAudit.setEnabled(false);
+        tvStatus.setText(R.string.integrity_audit_sharing);
+
+        final Context app = getApplicationContext();
+        final String subject = getString(R.string.integrity_audit_subject);
+        final String title = getString(R.string.integrity_audit_title);
+        final String chooser = getString(R.string.integrity_audit_chooser);
         try {
-            Uri uri = IntegrityAuditExporter.export(getApplicationContext(), report);
-            Intent send = new Intent(Intent.ACTION_SEND);
-            send.setType("text/plain");
-            send.putExtra(Intent.EXTRA_SUBJECT, getString(R.string.integrity_audit_subject));
-            send.putExtra(Intent.EXTRA_TEXT, getString(R.string.integrity_audit_subject));
-            send.putExtra(Intent.EXTRA_STREAM, uri);
-            send.setClipData(ClipData.newUri(getContentResolver(),
-                    getString(R.string.integrity_audit_title), uri));
-            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivity(Intent.createChooser(send, getString(R.string.integrity_audit_chooser)));
-        } catch (Exception failure) {
+            io.execute(() -> {
+                Uri uri = null;
+                Exception error = null;
+                try {
+                    uri = IntegrityAuditExporter.export(app, report);
+                } catch (IOException | RuntimeException failure) {
+                    error = failure;
+                }
+                if (Thread.currentThread().isInterrupted()) return;
+                final Uri resultUri = uri;
+                final Exception resultError = error;
+                main.post(() -> {
+                    loading.set(false);
+                    if (isFinishing() || isDestroyed()) return;
+                    progress.setVisibility(View.GONE);
+                    btnRefresh.setEnabled(verifyingPublications.isEmpty());
+                    btnIntegrityAudit.setEnabled(verifyingPublications.isEmpty());
+                    if (resultError != null || resultUri == null) {
+                        Toast.makeText(this, R.string.integrity_audit_share_failed, Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    try {
+                        Intent send = new Intent(Intent.ACTION_SEND);
+                        send.setType("text/plain");
+                        send.putExtra(Intent.EXTRA_SUBJECT, subject);
+                        send.putExtra(Intent.EXTRA_TEXT, subject);
+                        send.putExtra(Intent.EXTRA_STREAM, resultUri);
+                        send.setClipData(ClipData.newUri(getContentResolver(), title, resultUri));
+                        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        startActivity(Intent.createChooser(send, chooser));
+                    } catch (RuntimeException failure) {
+                        Toast.makeText(this, R.string.integrity_audit_share_failed, Toast.LENGTH_LONG).show();
+                    }
+                });
+            });
+        } catch (RejectedExecutionException rejected) {
+            loading.set(false);
+            progress.setVisibility(View.GONE);
+            btnRefresh.setEnabled(true);
+            btnIntegrityAudit.setEnabled(true);
             Toast.makeText(this, R.string.integrity_audit_share_failed, Toast.LENGTH_LONG).show();
         }
     }

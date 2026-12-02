@@ -99,6 +99,7 @@
     <string name="integrity_audit_title">Audit d’intégrité GPS-Test</string>
     <string name="integrity_audit_share">PARTAGER LE RAPPORT EXPURGÉ</string>
     <string name="integrity_audit_close">FERMER</string>
+    <string name="integrity_audit_sharing">Préparation du rapport sécurisé…</string>
     <string name="integrity_audit_running">Audit en lecture seule en cours…</string>
     <string name="integrity_audit_unavailable">L’audit n’a pas pu être démarré. Aucun registre ni fichier n’a été modifié.</string>
     <string name="integrity_audit_share_failed">Le rapport n’a pas pu être exporté. Les fichiers et registres de récupération restent inchangés.</string>

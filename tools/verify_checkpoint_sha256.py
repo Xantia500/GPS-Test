@@ -95,9 +95,10 @@ check("workflow passes persisted journal hash into recovery", "expected.file, ex
 
 # Global read-only audit verifies anchor against exact source prefix.
 check("integrity audit distinguishes mismatch, unattested and unverifiable", all(x in AUDIT for x in ["CHECKPOINT_HASH_MISMATCH", "CHECKPOINT_HASH_UNATTESTED", "CHECKPOINT_HASH_UNVERIFIABLE"]))
-check("report documents SHA-256 threat model and fallback I/O cost", "not a MAC" in AUDIT and "rereads the full prefix" in AUDIT)
+check("report documents SHA-256 threat model and bounded audit I/O", "not a MAC" in AUDIT and "128 MiB of checkpoint prefixes in total" in AUDIT and "deferred and reported as warnings" in AUDIT)
 check("registry anchor divergence is an explicit finding", "CHECKPOINT_ANCHOR_DIVERGENCE" in AUDIT and "indexed.safePrefixSha256" in AUDIT)
-check("reader hashes only unambiguous checkpoint prefixes", "checkpoints.putIfAbsent(journal.file" in READER and "sha256Prefix(candidate, checkpointLength)" in READER and "checkpointLength > 0L" in READER)
+check("reader hashes only unambiguous anchored checkpoint prefixes within a global budget", "CheckpointRequest" in READER and "old.lengthBytes = -1L" in READER and "old.hashRequired |= hashRequired" in READER and "budget.canRead(checkpointLength)" in READER and "sha256PrefixForAudit(candidate, checkpointLength, budget)" in READER)
+check("reader does not hash unanchored legacy entries and can be interrupted", "GpxPrefixDigestOutputStream.isSha256(journal.safePrefixSha256)" in READER and "InterruptedIOException" in READER and "ensureNotInterrupted()" in READER)
 check("integrity reader remains read-only", "new FileOutputStream" not in READER and ".delete()" not in READER and "new AtomicFile(" not in READER)
 
 # Regression and CI wiring.

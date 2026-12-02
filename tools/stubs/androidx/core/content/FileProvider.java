@@ -3,5 +3,7 @@ import android.content.Context;
 import android.net.Uri;
 import java.io.File;
 public class FileProvider {
-    public static Uri getUriForFile(Context c, String authority, File f) { return null; }
+    public static Uri getUriForFile(Context c, String authority, File f) {
+        return Uri.parse("content://" + authority + "/" + f.getName());
+    }
 }

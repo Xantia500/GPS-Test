@@ -6,6 +6,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
@@ -16,6 +17,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 
 /**
  * Lecteur Android en lecture seule pour RecoveryIntegrityAudit.
@@ -30,10 +33,18 @@ public final class RecoveryIntegrityAuditReader {
     private static final String PUBLICATION_REGISTRY = "recovery-publications.registry";
     private static final String RETENTION_REGISTRY = "recovery-retention.registry";
     private static final int MAX_JOURNAL_BYTES = 16 * 1024;
+    static final long DEFAULT_MAX_CHECKPOINT_HASH_BYTES = 128L * 1024L * 1024L;
 
     private RecoveryIntegrityAuditReader() { }
 
-    public static RecoveryIntegrityAudit.Report read(Context context) {
+    public static RecoveryIntegrityAudit.Report read(Context context) throws IOException {
+        return read(context, DEFAULT_MAX_CHECKPOINT_HASH_BYTES);
+    }
+
+    /** Package-visible budget overload keeps large-file behavior deterministic in JVM tests. */
+    static RecoveryIntegrityAudit.Report read(Context context, long maximumHashBytes) throws IOException {
+        if (maximumHashBytes < 0L) throw new IllegalArgumentException("Budget d'audit négatif");
+        ensureNotInterrupted();
         if (context == null) return RecoveryIntegrityAudit.audit(null);
         Context app = context.getApplicationContext();
         if (app == null) app = context;
@@ -60,12 +71,12 @@ public final class RecoveryIntegrityAuditReader {
                 ? new ArrayList<>() : retentions.value.entries();
 
         Set<String> names = new LinkedHashSet<>();
-        Map<String, Long> checkpointLengths = new HashMap<>();
+        Map<String, CheckpointRequest> checkpoints = new HashMap<>();
         addName(names, journal.value == null ? null : journal.value.file);
-        addCheckpoint(checkpointLengths, journal.value);
+        addCheckpoint(checkpoints, journal.value);
         for (SessionJournal item : recoveryEntries) {
             addName(names, item.file);
-            addCheckpoint(checkpointLengths, item);
+            addCheckpoint(checkpoints, item);
         }
         for (RecoveryPublicationRegistry.Entry item : publicationEntries) {
             addName(names, item.sourceName);
@@ -75,8 +86,9 @@ public final class RecoveryIntegrityAuditReader {
             addName(names, item.sourceName);
             addName(names, item.recoveredName);
         }
+        DigestBudget budget = new DigestBudget(maximumHashBytes);
         Map<String, RecoveryIntegrityAudit.FileFact> facts = inspectFiles(
-                external, names, checkpointLengths);
+                external, names, checkpoints, budget);
 
         RecoveryIntegrityAudit.Input input = new RecoveryIntegrityAudit.Input(
                 System.currentTimeMillis(), state(journal), state(recoveries),
@@ -90,26 +102,63 @@ public final class RecoveryIntegrityAuditReader {
         if (name != null && !name.isEmpty()) names.add(name);
     }
 
-    private static void addCheckpoint(Map<String, Long> checkpoints, SessionJournal journal) {
+    private static final class CheckpointRequest {
+        long lengthBytes;
+        boolean hashRequired;
+        CheckpointRequest(long lengthBytes, boolean hashRequired) {
+            this.lengthBytes = lengthBytes;
+            this.hashRequired = hashRequired;
+        }
+    }
+
+    private static final class DigestBudget {
+        final long maximumBytes;
+        long bytesRead;
+
+        DigestBudget(long maximumBytes) { this.maximumBytes = maximumBytes; }
+
+        boolean canRead(long length) {
+            return length >= 0L && length <= maximumBytes - bytesRead;
+        }
+
+        void recordRead(int count) {
+            if (count <= 0) return;
+            bytesRead = bytesRead > Long.MAX_VALUE - count
+                    ? Long.MAX_VALUE : bytesRead + count;
+        }
+    }
+
+    private static void addCheckpoint(Map<String, CheckpointRequest> checkpoints, SessionJournal journal) {
         if (journal == null || journal.file == null || journal.file.isEmpty()
                 || journal.safeLengthBytes <= 0L) return;
-        Long old = checkpoints.putIfAbsent(journal.file, journal.safeLengthBytes);
-        if (old != null && old.longValue() != journal.safeLengthBytes)
-            checkpoints.put(journal.file, -1L); // ambiguity: do not claim a hash for conflicting offsets
+        boolean hashRequired = GpxPrefixDigestOutputStream.isSha256(journal.safePrefixSha256);
+        CheckpointRequest old = checkpoints.get(journal.file);
+        if (old == null) {
+            checkpoints.put(journal.file, new CheckpointRequest(journal.safeLengthBytes, hashRequired));
+        } else if (old.lengthBytes != journal.safeLengthBytes) {
+            // Same filename associated with divergent segment checkpoints: do not hash an ambiguous prefix.
+            old.lengthBytes = -1L;
+            old.hashRequired = false;
+        } else {
+            old.hashRequired |= hashRequired;
+        }
     }
 
     private static Map<String, RecoveryIntegrityAudit.FileFact> inspectFiles(
-            File directory, Set<String> names, Map<String, Long> checkpointLengths) {
+            File directory, Set<String> names, Map<String, CheckpointRequest> checkpoints,
+            DigestBudget budget) throws IOException {
         Map<String, RecoveryIntegrityAudit.FileFact> facts = new HashMap<>();
         for (String name : names) {
-            Long length = checkpointLengths.get(name);
-            facts.put(name, inspectFile(directory, name, length == null ? -1L : length));
+            ensureNotInterrupted();
+            CheckpointRequest request = checkpoints.get(name);
+            facts.put(name, inspectFile(directory, name, request, budget));
         }
         return facts;
     }
 
     private static RecoveryIntegrityAudit.FileFact inspectFile(
-            File directory, String name, long checkpointLength) {
+            File directory, String name, CheckpointRequest request, DigestBudget budget)
+            throws IOException {
         if (directory == null || !directory.isDirectory())
             return new RecoveryIntegrityAudit.FileFact(
                     RecoveryIntegrityAudit.FileStatus.DIRECTORY_UNAVAILABLE, -1L);
@@ -118,6 +167,7 @@ public final class RecoveryIntegrityAuditReader {
             return new RecoveryIntegrityAudit.FileFact(
                     RecoveryIntegrityAudit.FileStatus.OUTSIDE_ROOT, -1L);
         }
+        long bytesBeforeDigest = budget.bytesRead;
         try {
             File root = directory.getCanonicalFile();
             File candidate = new File(root, name);
@@ -137,19 +187,64 @@ public final class RecoveryIntegrityAuditReader {
             long beforeLength = candidate.length();
             long beforeModified = candidate.lastModified();
             String prefixHash = "";
-            if (checkpointLength > 0L && checkpointLength <= beforeLength) {
-                prefixHash = GpxPrefixDigestOutputStream.sha256Prefix(candidate, checkpointLength);
-                if (candidate.length() != beforeLength || candidate.lastModified() != beforeModified) {
-                    return new RecoveryIntegrityAudit.FileFact(
-                            RecoveryIntegrityAudit.FileStatus.CHECK_FAILED, -1L);
+            long bytesHashed = 0L;
+            boolean skippedByBudget = false;
+            long checkpointLength = request == null ? -1L : request.lengthBytes;
+            if (request != null && request.hashRequired && checkpointLength > 0L
+                    && checkpointLength <= beforeLength) {
+                if (budget.canRead(checkpointLength)) {
+                    prefixHash = sha256PrefixForAudit(candidate, checkpointLength, budget);
+                    bytesHashed = checkpointLength;
+                } else {
+                    skippedByBudget = true;
                 }
             }
+            ensureNotInterrupted();
+            if (candidate.length() != beforeLength || candidate.lastModified() != beforeModified) {
+                return new RecoveryIntegrityAudit.FileFact(
+                        RecoveryIntegrityAudit.FileStatus.CHECK_FAILED, -1L, "", bytesHashed, skippedByBudget);
+            }
             return new RecoveryIntegrityAudit.FileFact(
-                    RecoveryIntegrityAudit.FileStatus.PRESENT, beforeLength, prefixHash);
+                    RecoveryIntegrityAudit.FileStatus.PRESENT, beforeLength, prefixHash,
+                    bytesHashed, skippedByBudget);
+        } catch (InterruptedIOException interrupted) {
+            throw interrupted;
         } catch (IOException | SecurityException failure) {
+            long bytesHashed = Math.max(0L, budget.bytesRead - bytesBeforeDigest);
             return new RecoveryIntegrityAudit.FileFact(
-                    RecoveryIntegrityAudit.FileStatus.CHECK_FAILED, -1L);
+                    RecoveryIntegrityAudit.FileStatus.CHECK_FAILED, -1L, "", bytesHashed, false);
         }
+    }
+
+    private static String sha256PrefixForAudit(File file, long length, DigestBudget budget)
+            throws IOException {
+        ensureNotInterrupted();
+        final MessageDigest digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException unavailable) {
+            throw new IOException("SHA-256 indisponible pour l'audit", unavailable);
+        }
+        byte[] buffer = new byte[32 * 1024];
+        long remaining = length;
+        try (FileInputStream input = new FileInputStream(file)) {
+            while (remaining > 0L) {
+                ensureNotInterrupted();
+                int count = input.read(buffer, 0, (int) Math.min((long) buffer.length, remaining));
+                if (count < 0) throw new IOException("Fin de fichier avant la longueur du checkpoint");
+                if (count == 0) continue;
+                digest.update(buffer, 0, count);
+                budget.recordRead(count);
+                remaining -= count;
+            }
+        }
+        if (file.length() < length) throw new IOException("Fichier GPX raccourci pendant le calcul SHA-256");
+        return GpxPrefixDigestOutputStream.toLowerHex(digest.digest());
+    }
+
+    private static void ensureNotInterrupted() throws InterruptedIOException {
+        if (Thread.currentThread().isInterrupted())
+            throw new InterruptedIOException("Audit GPX interrompu");
     }
 
     private static final class RawRead<T> {
