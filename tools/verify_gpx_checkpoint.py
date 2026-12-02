@@ -16,6 +16,17 @@ STORE = ROOT / "app/src/main/java/com/example/gpstest/SessionStore.java"
 CHECKPOINT = ROOT / "app/src/main/java/com/example/gpstest/GpxCheckpoint.java"
 
 
+def method_body_regex(source: str, declaration_pattern: str, description: str) -> str:
+    """Extrait une méthode en tolérant les retours à la ligne dans sa signature."""
+    match = re.search(declaration_pattern, source, flags=re.DOTALL)
+    if match is None:
+        raise ValueError(f"méthode absente : {description}")
+    # method_body gère déjà les accolades, chaînes et commentaires Java.
+    # On lui transmet le texte effectivement reconnu, plutôt qu'une signature
+    # littérale qui dépendrait de l'espacement exact du fichier source.
+    return method_body(source, match.group(0))
+
+
 def main() -> int:
     failures: list[str] = []
     paths = (SERVICE, JOURNAL, STORE, CHECKPOINT)
@@ -38,7 +49,11 @@ def main() -> int:
         close = method_body(service, "private void closeSegmentOnIo(final RecordingSegment segment)")
         write = method_body(store, "public static boolean write(Context ctx, SessionJournal journal)")
         register_store = method_body(store, "public static boolean registerSegment(")
-        checkpoint_store = method_body(store, "private static boolean updateCheckpointInternal(")
+        checkpoint_store = method_body_regex(
+            store,
+            r"\bprivate\s+static\s+boolean\s+updateCheckpointInternal\s*\(",
+            "private static boolean updateCheckpointInternal(...)"
+        )
     except ValueError as error:
         print(f"ERREUR : {error}", file=sys.stderr)
         return 2
