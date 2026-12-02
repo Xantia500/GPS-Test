@@ -340,6 +340,45 @@ public final class SessionStoreTest {
         ok(SessionStore.read(context) == null, "journal supérieur à 16 Kio refusé");
         ok(internal.isFile(), "journal volumineux conservé pour diagnostic, non supprimé");
 
+        section("Ancre SHA-256 persistée et monotone du checkpoint format 6");
+        SessionStore.clear(context);
+        SessionJournal attestedStart = SessionJournal.of("attested-store", true,
+                10L, 20L, true, false, 0L, 0, 0L, 0, "", 0L, 8L);
+        ok(SessionStore.write(context, attestedStart), "journal initial prêt pour un checkpoint attesté");
+        ok(SessionStore.registerSegment(context, "attested-store", 8L, "attested.gpx"),
+                "segment attesté enregistré");
+        String anchorOne = repeat('a', 64);
+        ok(SessionStore.updateCheckpoint(context, "attested-store", 8L,
+                "attested.gpx", 4_096L, anchorOne),
+                "longueur et SHA-256 du préfixe sont persistées ensemble");
+        SessionJournal attestedRead = SessionStore.read(context);
+        ok(attestedRead != null && attestedRead.safeLengthBytes == 4_096L
+                        && anchorOne.equals(attestedRead.safePrefixSha256),
+                "journal courant relit la bonne longueur et son ancre SHA-256");
+        SessionJournal registryAttested = findRecovery(SessionStore.readRecoveries(context),
+                "attested-store", 8L);
+        ok(registryAttested != null && anchorOne.equals(registryAttested.safePrefixSha256),
+                "registre multi-sessions conserve la même ancre cryptographique");
+        ok(!SessionStore.updateCheckpoint(context, "attested-store", 8L,
+                "attested.gpx", 4_096L, repeat('b', 64)),
+                "une empreinte différente pour le même offset est refusée");
+        ok(!SessionStore.updateCheckpoint(context, "attested-store", 8L,
+                "attested.gpx", 8_192L),
+                "une mise à jour legacy sans hash ne peut pas effacer l'attestation existante");
+        String anchorTwo = repeat('c', 64);
+        ok(SessionStore.updateCheckpoint(context, "attested-store", 8L,
+                "attested.gpx", 8_192L, anchorTwo),
+                "un nouveau checkpoint plus long avec son hash est accepté");
+        SessionJournal advanced = SessionStore.read(context);
+        ok(advanced.safeLengthBytes == 8_192L && anchorTwo.equals(advanced.safePrefixSha256),
+                "le nouvel offset et sa nouvelle ancre sont atomiquement associés");
+        ok(SessionStore.clearRecoverySegment(context, "attested-store", 8L,
+                "attested.gpx", 8_192L, repeat('d', 64)) == false,
+                "un acquittement de fermeture avec hash différent est refusé");
+        ok(SessionStore.clearRecoverySegment(context, "attested-store", 8L,
+                "attested.gpx", 8_192L, anchorTwo),
+                "un acquittement de fermeture exigeant le hash exact est accepté");
+
         SessionStore.clear(context);
         deleteTree(root);
         System.out.println("\n---------------------------------------------");
@@ -368,6 +407,12 @@ public final class SessionStoreTest {
         SessionJournal entry = findRecovery(entries, sessionId, generation);
         return entry != null && file.equals(entry.file) && length == entry.safeLengthBytes
                 ? entry : null;
+    }
+
+    private static String repeat(char value, int count) {
+        StringBuilder out = new StringBuilder(count);
+        for (int i = 0; i < count; i++) out.append(value);
+        return out.toString();
     }
 
     private static void section(String value) { System.out.println("\n=== " + value + " ==="); }

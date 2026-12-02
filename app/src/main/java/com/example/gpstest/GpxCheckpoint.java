@@ -12,15 +12,18 @@ final class GpxCheckpoint {
     static final class Snapshot {
         final String fileName;
         final long safeLengthBytes;
+        final String safePrefixSha256;
 
-        Snapshot(String fileName, long safeLengthBytes) {
+        Snapshot(String fileName, long safeLengthBytes, String safePrefixSha256) {
             this.fileName = fileName;
             this.safeLengthBytes = safeLengthBytes;
+            this.safePrefixSha256 = safePrefixSha256 == null ? "" : safePrefixSha256;
         }
     }
 
     private String fileName = "";
     private long safeLengthBytes;
+    private String safePrefixSha256 = "";
 
     /** Associe l'état à un nouveau fichier. Le checkpoint repart à zéro. */
     synchronized boolean register(String value) {
@@ -28,6 +31,7 @@ final class GpxCheckpoint {
         if (normalized.isEmpty()) return false;
         fileName = normalized;
         safeLengthBytes = 0L;
+        safePrefixSha256 = "";
         return true;
     }
 
@@ -36,18 +40,33 @@ final class GpxCheckpoint {
      * Une même longueur est acceptée (sync sans nouveaux octets) ; une
      * régression est refusée, car les fichiers GPX sont écrits en append-only.
      */
+    /** Legacy/test compatibility: advances a length without an integrity anchor. */
     synchronized boolean advance(String expectedFileName, long byteLength) {
         String normalized = normalizeFileName(expectedFileName);
         if (normalized.isEmpty() || !fileName.equals(normalized)
-                || byteLength <= 0L || byteLength < safeLengthBytes) {
-            return false;
-        }
+                || byteLength <= 0L || byteLength < safeLengthBytes
+                || (byteLength > safeLengthBytes && !safePrefixSha256.isEmpty())) return false;
         safeLengthBytes = byteLength;
         return true;
     }
 
+    /** Advances only with a valid SHA-256 of exactly the synchronized prefix. */
+    synchronized boolean advance(String expectedFileName, long byteLength, String sha256) {
+        String normalized = normalizeFileName(expectedFileName);
+        if (normalized.isEmpty() || !fileName.equals(normalized)
+                || byteLength <= 0L || byteLength < safeLengthBytes
+                || !GpxPrefixDigestOutputStream.isSha256(sha256)) {
+            return false;
+        }
+        if (byteLength == safeLengthBytes && !safePrefixSha256.isEmpty()
+                && !safePrefixSha256.equals(sha256)) return false;
+        safeLengthBytes = byteLength;
+        safePrefixSha256 = sha256;
+        return true;
+    }
+
     synchronized Snapshot snapshot() {
-        return new Snapshot(fileName, safeLengthBytes);
+        return new Snapshot(fileName, safeLengthBytes, safePrefixSha256);
     }
 
     private static String normalizeFileName(String value) {

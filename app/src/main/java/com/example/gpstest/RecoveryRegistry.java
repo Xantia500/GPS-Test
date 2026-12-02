@@ -97,7 +97,20 @@ public final class RecoveryRegistry {
                     || incoming.safeLengthBytes < current.safeLengthBytes
                     || incoming.revision < current.revision
                     || incoming.savedAtMs < current.savedAtMs) return false;
-            entries.set(i, copy(incoming));
+            SessionJournal accepted = copy(incoming);
+            if (incoming.safeLengthBytes == current.safeLengthBytes) {
+                if (!current.safePrefixSha256.isEmpty()
+                        && !incoming.safePrefixSha256.isEmpty()
+                        && !current.safePrefixSha256.equals(incoming.safePrefixSha256)) return false;
+                if (accepted.safePrefixSha256.isEmpty())
+                    accepted.setCheckpointAnchor(current.safePrefixSha256);
+            } else if (!current.safePrefixSha256.isEmpty()
+                    && incoming.safePrefixSha256.isEmpty()) {
+                // A newer offset without a hash must not erase a previously
+                // attested checkpoint. Production callers use the SHA overload.
+                return false;
+            }
+            entries.set(i, accepted);
             return true;
         }
         if (entries.size() >= MAX_ENTRIES) return false;
@@ -111,16 +124,30 @@ public final class RecoveryRegistry {
      */
     public boolean advanceCheckpoint(String sessionId, long generation, String fileName,
                                      long safeLengthBytes, long savedAtMs) {
+        return advanceCheckpoint(sessionId, generation, fileName,
+                safeLengthBytes, savedAtMs, "");
+    }
+
+    public boolean advanceCheckpoint(String sessionId, long generation, String fileName,
+                                     long safeLengthBytes, long savedAtMs, String sha256) {
         if (sessionId == null || sessionId.isEmpty() || generation < 0L
-                || fileName == null || fileName.isEmpty() || safeLengthBytes <= 0L) return false;
+                || fileName == null || fileName.isEmpty() || safeLengthBytes <= 0L
+                || (!sha256.isEmpty() && !GpxPrefixDigestOutputStream.isSha256(sha256))) return false;
         for (int i = 0; i < entries.size(); i++) {
             SessionJournal current = entries.get(i);
             if (!current.sessionId.equals(sessionId)
                     || current.segmentGeneration != generation
                     || !current.file.equals(fileName)) continue;
             if (safeLengthBytes < current.safeLengthBytes) return false;
+            if (safeLengthBytes > current.safeLengthBytes
+                    && !current.safePrefixSha256.isEmpty() && sha256.isEmpty()) return false;
+            if (safeLengthBytes == current.safeLengthBytes
+                    && !current.safePrefixSha256.isEmpty()
+                    && !sha256.isEmpty() && !current.safePrefixSha256.equals(sha256)) return false;
             SessionJournal updated = copy(current);
             updated.safeLengthBytes = safeLengthBytes;
+            updated.setCheckpointAnchor(sha256.isEmpty()
+                    ? current.safePrefixSha256 : sha256);
             updated.savedAtMs = Math.max(updated.savedAtMs, savedAtMs);
             updated.revision = updated.revision == Long.MAX_VALUE
                     ? Long.MAX_VALUE : updated.revision + 1L;
@@ -133,13 +160,22 @@ public final class RecoveryRegistry {
     /** Retire un segment fermé uniquement si son dernier offset durable correspond. */
     public boolean removeSegment(String sessionId, long generation, String fileName,
                                  long safeLengthBytes) {
-        if (sessionId == null || fileName == null) return false;
+        return removeSegment(sessionId, generation, fileName, safeLengthBytes, "");
+    }
+
+    public boolean removeSegment(String sessionId, long generation, String fileName,
+                                 long safeLengthBytes, String sha256) {
+        if (sessionId == null || fileName == null || sha256 == null
+                || (!sha256.isEmpty() && !GpxPrefixDigestOutputStream.isSha256(sha256))) return false;
         for (int i = 0; i < entries.size(); i++) {
             SessionJournal entry = entries.get(i);
+            boolean anchorMatches = entry.safePrefixSha256.isEmpty()
+                    ? sha256.isEmpty() : sha256.equals(entry.safePrefixSha256);
             if (sessionId.equals(entry.sessionId)
                     && generation == entry.segmentGeneration
                     && fileName.equals(entry.file)
-                    && safeLengthBytes == entry.safeLengthBytes) {
+                    && safeLengthBytes == entry.safeLengthBytes
+                    && anchorMatches) {
                 entries.remove(i);
                 return true;
             }
@@ -187,7 +223,8 @@ public final class RecoveryRegistry {
                 && journal.file != null && !journal.file.isEmpty()
                 && journal.safeLengthBytes > 0L
                 && journal.segmentGeneration >= 0L
-                && journal.sessionId != null && !journal.sessionId.isEmpty();
+                && journal.sessionId != null && !journal.sessionId.isEmpty()
+                && journal.hasConsistentCheckpointIntegrityState();
     }
 
     public static boolean sameSnapshot(SessionJournal a, SessionJournal b) {

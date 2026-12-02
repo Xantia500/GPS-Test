@@ -1,0 +1,40 @@
+GPS-Test — LOT 8C-R4.24 / MAJ35
+Date : 1er décembre 2026
+Base : R4.23 / MAJ34, SHA-256 c435024f8694dcfbf10dc6276ff888da839715f6653c7d060305321dc13203e1
+
+RESULTATS LOCAUX
+- JVM : 68 suites / 2 759 assertions / 0 échec
+- Scripts verify_*.py : 30 / 30 réussis individuellement
+- verify_checkpoint_sha256.py : 41 contrôles / 41 réussis
+- verify_recovery_integrity_audit.py : 31 contrôles / 31 réussis
+- Python py_compile tools/*.py : réussi
+- GitHub Actions YAML : parsing réussi ; job android et nouvelle garde SHA-256 présents
+- Audit Android : 23 XML / 108 sources Java
+- Audit cartographique : 132 fichiers ; aucun moteur/provider raster/osmdroid
+- UI/accessibilité : 113 contrôles
+- Diff : 7 fichiers ajoutés, 19 modifiés, 0 supprimé (3 ajouts code/outils et 4 documents de livraison)
+- Reconstruction du ZIP minimal sur une copie R4.23 : comparaison octet par octet réussie contre le projet complet livré
+
+CHANGEMENTS PRINCIPAUX
+- GpxPrefixDigestOutputStream : SHA-256 roulant des octets UTF-8 réellement écrits.
+- Ordre checkpoint : writer.flush -> FileDescriptor.sync -> longueur réelle -> snapshot SHA-256 -> persistance.
+- SessionJournal format 6 avec checkpointIntegrity=NONE|SHA256|LEGACY_UNATTESTED ; formats 1 à 5 lisibles et explicitement non attestés.
+- Format 6 exige `safeLength`, hash et marqueur ; rejette le hash effacé avec marqueur SHA256, les longueurs négatives/non numériques, les états incohérents et le simple downgrade format 6 vers 1–5 conservant les clés SHA.
+- Le registre refuse les snapshots longueur/hash/marqueur incohérents ; une entrée attestée ne peut être retirée via l'API historique sans SHA.
+- Propagation de l'ancre dans GpxCheckpoint, SessionStore et RecoveryRegistry.
+- GpxRecovery refuse un préfixe dont le SHA-256 ne correspond pas à l'ancre persistée.
+- RecoveryIntegrityAudit vérifie le préfixe et distingue les checkpoints legacy non attestés.
+- Nouvelle garde CI tools/verify_checkpoint_sha256.py (41 contrôles).
+- Contrôles historiques de checkpoint et d'audit mis à jour.
+
+LIMITES
+- Aucune compilation Android, Gradle, assembleDebug ou lintDebug exécutée par l'assistant.
+- Aucune validation Android Lint, émulateur, ADB ou téléphone revendiquée.
+- SHA-256 non clé : ne protège pas contre un attaquant pouvant modifier simultanément GPX et journal/registre.
+- Si le provider SHA ne supporte pas MessageDigest.clone(), le repli relit le préfixe complet ; profilage I/O nécessaire sur longue session.
+- FileDescriptor.sync ne certifie pas la résistance de tout matériel à une panne électrique.
+- Essais OEM, stockage saturé/lent, modification même longueur et process death restent à réaliser.
+
+STATUT
+Candidate locale R4.24 / MAJ35 prête pour validation GitHub Actions par l'utilisateur.
+- Aucun build Android R4.23 explicitement confirmé dans cette conversation ; base d'entrée retenue par archive et SHA connus.

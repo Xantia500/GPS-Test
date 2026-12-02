@@ -1,0 +1,34 @@
+GPS-Test — réalignement complet du checkpoint SHA-256 R4.26
+Date : 2 décembre 2026
+
+CAUSE RACINE
+La branche publique main inspectée le 2 décembre 2026 mélangeait un TrackingService avec appels SHA récents et des composants checkpoint antérieurs : SessionStore sans overload SHA/updateCheckpointInternal, SessionJournal format 5, GpxCheckpoint sans hash et RecoveryRegistry sans hash. Deux outils SHA référencés par le workflow étaient absents. Les micro-correctifs limités à verify_gpx_checkpoint.py ne pouvaient pas créer les API de production manquantes.
+
+CORRECTIF
+- Overlay cumulatif R4.23 -> R4.26 : fichiers ajoutés/modifiés nécessaires au réalignement complet, chemins relatifs à la racine GitHub.
+- SessionJournal format 6 : safePrefixSha256 et checkpointIntegrity explicites.
+- SessionStore : overload SHA, validation, mise à jour journal/registre et routage des checkpoints retardés.
+- GpxCheckpoint et RecoveryRegistry : empreinte conservée et comparée jusque dans l'acquittement.
+- GpxPrefixDigestOutputStream et GpxDigestPerformanceSnapshot réintégrés avec tests et diagnostics Expert.
+- verify_gpx_checkpoint.py : résolveur de déclaration robuste, contrôle d'unicité, diagnostic explicite si SessionStore est pré-SHA.
+- verify_gpx_checkpoint_source_alignment.py : 34 contrôles, exécutés avant les vérificateurs de checkpoint/SHA.
+- Workflow renforcé : vérifie que tous les scripts Python référencés existent et respecte l'ordre source-alignment -> checkpoint -> SHA -> performance.
+
+RÉSULTATS EXÉCUTÉS SUR LA COPIE COHÉRENTE R4.26
+- JVM : 72 suites / 2 832 assertions / 0 échec.
+- Vérificateurs statiques : 34 scripts verify_*.py sur 34 réussis individuellement.
+- verify_gpx_checkpoint.py : réussi.
+- verify_gpx_checkpoint_source_alignment.py : 34/34.
+- verify_checkpoint_sha256.py : 42/42.
+- verify_gpx_digest_performance.py : 24/24.
+- verify_ui_accessibility.py : 113 contrôles.
+- py_compile tools/*.py : réussi.
+- Workflow : 36 commandes Python référencées, aucun script manquant ; YAML analysé ; deux jobs détectés ; ordre CI vérifié.
+- Essai négatif : l'ancien jeu de sources pré-SHA est rejeté avec un diagnostic explicite par le vérificateur de checkpoint et par la garde d'alignement.
+- Overlay appliqué à une copie R4.23 : reconstruction comparée au projet cible, aucun fichier supprimé.
+
+LIMITES
+Aucun Gradle, assembleDebug, lintDebug, émulateur, ADB ou appareil n'a été exécuté. La compilation Android doit être confirmée par GitHub Actions sur le commit réellement poussé.
+
+INSTRUCTION
+Sauvegarder main, extraire l'overlay cumulatif directement à la racine du dépôt, fusionner tous les fichiers, committer le groupe entier en un seul commit, puis relancer le workflow. Ne pas réappliquer les micro-correctifs CI/METHOD-RESOLVER précédents.

@@ -1,0 +1,48 @@
+Vérificateurs statiques — réalignement R4.26 / 2 décembre 2026
+
+Résultat : 34 scripts verify_*.py réussis individuellement.
+Les scripts ont été exécutés en groupes bornés afin de conserver le statut de chaque processus. Le dernier contrôle UI/accessibilité a été relancé séparément après interruption de l'orchestrateur de collecte, puis a réussi à 113/113.
+
+PASS  verify_android_project.py
+PASS  verify_backup_policy.py
+PASS  verify_checkpoint_sha256.py (42/42)
+PASS  verify_csv_worker_performance.py (19/19)
+PASS  verify_gnss_altitude_time_integrity.py
+PASS  verify_gnss_lifecycle_diagnostics.py
+PASS  verify_gnss_r47_r410.py
+PASS  verify_gnss_ui_dispatch.py
+PASS  verify_gpx_async_open.py
+PASS  verify_gpx_checkpoint.py
+PASS  verify_gpx_checkpoint_source_alignment.py (32/32)
+PASS  verify_gpx_digest_performance.py (24/24)
+PASS  verify_gpx_durability_security.py
+PASS  verify_gpx_recovery.py
+PASS  verify_gpx_recovery_management.py
+PASS  verify_gpx_recovery_publication.py
+PASS  verify_gpx_recovery_retention.py
+PASS  verify_gpx_recovery_retry.py
+PASS  verify_gpx_recovery_verification.py
+PASS  verify_map_activity_viewmodel.py (26/26)
+PASS  verify_map_region_geometry_cache.py (16/16)
+PASS  verify_map_trace_simplifier_budget.py (33/33)
+PASS  verify_map_viewport_retention.py (23/23)
+PASS  verify_offline_map_architecture.py (135 fichiers examinés)
+PASS  verify_recovery_integrity_audit.py (31/31)
+PASS  verify_satellite_freshness_presentation.py
+PASS  verify_storage_diagnostics.py (19/19)
+PASS  verify_text_contrast.py
+PASS  verify_tracking_gga_snapshot.py
+PASS  verify_tracking_position_snapshot.py
+PASS  verify_tracking_receiver_dop_snapshot.py
+PASS  verify_tracking_satellite_snapshot.py
+PASS  verify_tracking_service_lifecycle.py (38/38)
+PASS  verify_ui_accessibility.py (113/113)
+
+Contrôles transversaux :
+PASS  python3 -m py_compile tools/*.py
+PASS  analyse YAML GitHub Actions
+PASS  tous les scripts Python référencés par le workflow existent
+PASS  garde source_alignment placée avant verify_gpx_checkpoint.py
+PASS  contrôle négatif avec SessionStore R4.23 : rejet attendu des contrats SHA manquants
+
+Limites : aucun Gradle, assembleDebug, lintDebug, émulateur, ADB ou appareil n'a été exécuté. La compilation Android R4.26 reste à confirmer sur GitHub Actions.

@@ -25,29 +25,49 @@ public final class GpxRecovery {
     private GpxRecovery() { }
 
     public enum Status { RECOVERED, INVALID_ARGUMENT, NO_CHECKPOINT, SOURCE_MISSING,
-        CHECKPOINT_BEYOND_EOF, SOURCE_CHANGED, INVALID_PREFIX, IO_ERROR }
+        CHECKPOINT_BEYOND_EOF, CHECKPOINT_HASH_MISMATCH, SOURCE_CHANGED, INVALID_PREFIX, IO_ERROR }
 
     public static final class Result {
         public final Status status;
         public final String sourceFileName, recoveredFileName, message;
         public final long checkpointBytes, recoveredBytes;
         public final boolean footerWasAdded;
+        /** True only when a persisted SHA-256 anchor was present and matched. */
+        public final boolean checkpointHashVerified;
+        /** False for pre-format-6 journals whose checkpoint has no historical anchor. */
+        public final boolean checkpointHashAvailable;
         private Result(Status s, String source, String recovered, long checkpoint,
-                       long bytes, boolean footer, String text) {
+                       long bytes, boolean footer, boolean hashAvailable,
+                       boolean hashVerified, String text) {
             status=s; sourceFileName=source==null?"":source;
             recoveredFileName=recovered==null?"":recovered;
             checkpointBytes=checkpoint; recoveredBytes=bytes;
-            footerWasAdded=footer; message=text==null?"":text;
+            footerWasAdded=footer; checkpointHashAvailable=hashAvailable;
+            checkpointHashVerified=hashVerified; message=text==null?"":text;
         }
         public boolean isSuccess() { return status == Status.RECOVERED; }
     }
 
     /** Builds *_RECUPEREE.gpx from exactly [0, safeLengthBytes), never touching source. */
     public static Result recover(File directory, String sourceName, long safeLengthBytes) {
-        synchronized (LOCK) { return recoverLocked(directory, sourceName, safeLengthBytes); }
+        return recover(directory, sourceName, safeLengthBytes, "");
     }
 
-    private static Result recoverLocked(File directory, String sourceName, long checkpoint) {
+    /** Recovers only when the exact synchronized source prefix matches its persisted SHA-256 anchor. */
+    public static Result recover(File directory, String sourceName, long safeLengthBytes,
+                                 String expectedPrefixSha256) {
+        synchronized (LOCK) {
+            return recoverLocked(directory, sourceName, safeLengthBytes,
+                    expectedPrefixSha256 == null ? "" : expectedPrefixSha256);
+        }
+    }
+
+    private static Result recoverLocked(File directory, String sourceName, long checkpoint,
+                                        String expectedPrefixSha256) {
+        if (!expectedPrefixSha256.isEmpty()
+                && !GpxPrefixDigestOutputStream.isSha256(expectedPrefixSha256))
+            return fail(Status.INVALID_ARGUMENT, sourceName, checkpoint,
+                    "L'ancre SHA-256 du checkpoint est mal formée.");
         if (directory == null || !safeName(sourceName))
             return fail(Status.INVALID_ARGUMENT, sourceName, checkpoint, "Dossier ou nom de fichier GPX invalide.");
         if (checkpoint <= 0L)
@@ -70,7 +90,15 @@ public final class GpxRecovery {
                         "Le fichier est plus court que le checkpoint durable. Aucune réparation n'a été tentée.");
 
             temp = File.createTempFile(".gpstest-recovery-", ".tmp", dir);
-            copyPrefix(source, temp, checkpoint);
+            String copiedPrefixSha256 = copyPrefix(source, temp, checkpoint);
+            boolean hashAvailable = !expectedPrefixSha256.isEmpty();
+            boolean hashVerified = hashAvailable
+                    && expectedPrefixSha256.equals(copiedPrefixSha256);
+            if (hashAvailable && !hashVerified) {
+                return new Result(Status.CHECKPOINT_HASH_MISMATCH, sourceName, "", checkpoint,
+                        0L, false, true, false,
+                        "Le préfixe source ne correspond pas à l'empreinte SHA-256 persistée. Aucune copie n'a été publiée.");
+            }
             boolean footerAdded = false;
             if (!isCompleteGpx(temp)) {
                 appendFooter(temp);
@@ -96,7 +124,9 @@ public final class GpxRecovery {
                     if (target.isFile() && target.length()==recoveredLength && filesEqual(target, temp)) {
                         temp.delete(); temp=null;
                         return new Result(Status.RECOVERED, sourceName, target.getName(), checkpoint,
-                                recoveredLength, footerAdded, "Une copie identique existe déjà ; elle a été réutilisée.");
+                                recoveredLength, footerAdded, hashAvailable, hashVerified,
+                                hashVerified ? "Une copie identique existe déjà ; l'ancre SHA-256 du préfixe a été vérifiée."
+                                        : "Une copie identique existe déjà ; checkpoint historique sans ancre SHA-256.");
                     }
                     continue;
                 }
@@ -105,9 +135,11 @@ public final class GpxRecovery {
                             "Impossible de publier la copie GPX récupérée. L'original est intact.");
                 temp = null;
                 return new Result(Status.RECOVERED, sourceName, target.getName(), checkpoint,
-                        recoveredLength, footerAdded, footerAdded
-                        ? "Préfixe durable recopié et pied GPX ajouté à la copie."
-                        : "Le préfixe durable était déjà un document GPX complet ; copie vérifiée.");
+                        recoveredLength, footerAdded, hashAvailable, hashVerified,
+                        (footerAdded ? "Préfixe durable recopié et pied GPX ajouté à la copie."
+                        : "Le préfixe durable était déjà un document GPX complet ; copie vérifiée.")
+                        + (hashVerified ? " Ancre SHA-256 vérifiée."
+                        : " Checkpoint historique sans ancre SHA-256 ; seule la longueur a été contrôlée."));
             }
             return fail(Status.IO_ERROR, sourceName, checkpoint,
                     "Impossible de réserver un nom pour la copie récupérée.");
@@ -123,7 +155,8 @@ public final class GpxRecovery {
         }
     }
 
-    private static void copyPrefix(File source, File target, long length) throws IOException {
+    private static String copyPrefix(File source, File target, long length) throws IOException {
+        final MessageDigest digest = newSha256();
         byte[] buffer = new byte[BUFFER]; long remaining = length;
         try (InputStream in = new BufferedInputStream(new FileInputStream(source), BUFFER);
              FileOutputStream raw = new FileOutputStream(target, false);
@@ -132,11 +165,14 @@ public final class GpxRecovery {
                 int n = in.read(buffer, 0, (int)Math.min((long)buffer.length, remaining));
                 if (n < 0) throw new IOException("Fin de fichier avant le checkpoint");
                 if (n == 0) continue;
-                out.write(buffer, 0, n); remaining -= n;
+                out.write(buffer, 0, n);
+                digest.update(buffer, 0, n);
+                remaining -= n;
             }
             out.flush(); raw.getFD().sync();
         }
         if (target.length()!=length) throw new IOException("Longueur de copie incohérente");
+        return GpxPrefixDigestOutputStream.toLowerHex(digest.digest());
     }
 
     private static void appendFooter(File file) throws IOException {
@@ -152,13 +188,16 @@ public final class GpxRecovery {
         return MessageDigest.isEqual(digestPrefix(source, length), digestPrefix(copy, length));
     }
 
-    private static byte[] digestPrefix(File file, long length) throws IOException {
-        final MessageDigest digest;
+    private static MessageDigest newSha256() throws IOException {
         try {
-            digest = MessageDigest.getInstance("SHA-256");
-        } catch (NoSuchAlgorithmException impossible) {
-            throw new IOException("SHA-256 indisponible", impossible);
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException unavailable) {
+            throw new IOException("SHA-256 indisponible", unavailable);
         }
+    }
+
+    private static byte[] digestPrefix(File file, long length) throws IOException {
+        final MessageDigest digest = newSha256();
         byte[] buffer = new byte[BUFFER];
         long remaining = length;
         try (InputStream in = new BufferedInputStream(new FileInputStream(file), BUFFER)) {
@@ -269,6 +308,7 @@ public final class GpxRecovery {
     }
 
     private static Result fail(Status status, String name, long checkpoint, String message) {
-        return new Result(status,name,"",checkpoint,0L,false,message);
+        return new Result(status, name, "", checkpoint, 0L, false,
+                false, false, message);
     }
 }

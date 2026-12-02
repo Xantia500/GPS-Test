@@ -18,6 +18,11 @@ public final class RecoveryRegistryTest {
         RecoveryRegistry restored = RecoveryRegistry.parse(registry.toText());
         ok(restored != null && restored.size() == 3, "round-trip du registre complet");
         ok(contains(restored, "session-A", 1L, "A1.gpx", 2_048L), "entrée A1 restaurée");
+        SessionJournal malformedAnchorState = journal("invalid-state", 1L,
+                "invalid-state.gpx", 2_048L, 10L);
+        malformedAnchorState.checkpointIntegrity = SessionJournal.CHECKPOINT_INTEGRITY_SHA256;
+        ok(!RecoveryRegistry.isEligible(malformedAnchorState),
+                "le registre refuse un checkpoint dont le marqueur SHA256 n'a pas son hash");
         ok(contains(restored, "session-A", 2L, "A2.gpx", 4_096L), "entrée A2 restaurée");
         ok(contains(restored, "session-B", 1L, "B1.gpx", 8_192L), "entrée B1 restaurée");
 
@@ -60,6 +65,35 @@ public final class RecoveryRegistryTest {
                 "le segment A2 se retire indépendamment");
         ok(restored.size() == 1 && contains(restored, "session-B", 1L, "B1.gpx", 8_192L),
                 "la suppression d'A ne touche pas B");
+
+        section("Ancre SHA-256 : monotonie et acquittement exact");
+        RecoveryRegistry anchored = RecoveryRegistry.empty();
+        SessionJournal anchoredOne = journal("anchor-session", 1L, "anchor.gpx", 4_096L, 10L);
+        anchoredOne.setCheckpointAnchor(repeat('a', 64));
+        ok(anchored.upsert(anchoredOne), "première entrée avec ancre acceptée");
+        SessionJournal sameOffsetConflict = journal("anchor-session", 1L, "anchor.gpx", 4_096L, 11L);
+        sameOffsetConflict.setCheckpointAnchor(repeat('b', 64));
+        ok(!anchored.upsert(sameOffsetConflict),
+                "une ancre divergente au même offset n'écrase pas la valeur engagée");
+        ok(!anchored.advanceCheckpoint("anchor-session", 1L, "anchor.gpx",
+                8_192L, 12L, ""),
+                "un offset supérieur non attesté ne peut remplacer une entrée hachée");
+        String anchorTwo = repeat('c', 64);
+        ok(anchored.advanceCheckpoint("anchor-session", 1L, "anchor.gpx",
+                8_192L, 12L, anchorTwo), "un checkpoint supérieur avec une ancre valide avance le registre");
+        SessionJournal anchoredRead = find(anchored, "anchor-session", 1L);
+        ok(anchoredRead != null && anchorTwo.equals(anchoredRead.safePrefixSha256),
+                "le registre conserve l'ancre du nouvel offset");
+        RecoveryRegistry anchoredRoundTrip = RecoveryRegistry.parse(anchored.toText());
+        ok(anchoredRoundTrip != null && anchorTwo.equals(
+                find(anchoredRoundTrip, "anchor-session", 1L).safePrefixSha256),
+                "l'ancre survit à la sérialisation hexadécimale du registre");
+        ok(!anchored.removeSegment("anchor-session", 1L, "anchor.gpx", 8_192L),
+                "l'ancienne API sans SHA ne peut pas retirer un checkpoint attesté");
+        ok(!anchored.removeSegment("anchor-session", 1L, "anchor.gpx", 8_192L,
+                repeat('d', 64)), "une suppression avec ancre incorrecte est refusée");
+        ok(anchored.removeSegment("anchor-session", 1L, "anchor.gpx", 8_192L, anchorTwo),
+                "un segment attesté ne peut être retiré qu'avec son ancre SHA exacte");
 
         section("Validation stricte et limite sans éviction");
         ok(RecoveryRegistry.parse("registryFormat=2\ncount=0\n") == null,
@@ -113,6 +147,12 @@ public final class RecoveryRegistryTest {
                                     String file, long length) {
         SessionJournal entry = find(registry, sessionId, generation);
         return entry != null && file.equals(entry.file) && entry.safeLengthBytes == length;
+    }
+
+    private static String repeat(char value, int count) {
+        StringBuilder out = new StringBuilder(count);
+        for (int i = 0; i < count; i++) out.append(value);
+        return out.toString();
     }
 
     private static void section(String title) { System.out.println("\n=== " + title + " ==="); }

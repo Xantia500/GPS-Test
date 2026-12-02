@@ -9,14 +9,14 @@ import java.util.UUID;
  * persistance atomique et la migration des emplacements historiques sont
  * assurées par SessionStore.
  *
- * FORMAT 5 : ajoute la génération du segment GPX afin de lier chaque offset
- * sûr au bon fichier et de rejeter les snapshots retardés d'un segment ancien.
- * Les formats plus anciens restent lisibles.
+ * FORMAT 6 : ajoute l'empreinte SHA-256 exacte du préfixe GPX synchronisé
+ * et un marqueur d'intégrité explicite (NONE / SHA256 / LEGACY_UNATTESTED).
+ * Les formats 1 à 5 restent lisibles mais leurs checkpoints sont non attestés.
  */
 public final class SessionJournal {
 
     public static final String FILE_NAME = "session.state";
-    public static final int FORMAT_VERSION = 5;
+    public static final int FORMAT_VERSION = 6;
     private static final int MAX_FILE_NAME_LENGTH = 512;
     private static final int MAX_SESSION_ID_LENGTH = 160;
 
@@ -44,6 +44,13 @@ public final class SessionJournal {
     public long segmentGeneration;
     /** Longueur du préfixe GPX synchronisé, 0 si aucun checkpoint n'est disponible. */
     public long safeLengthBytes;
+    /** SHA-256 exact de [0, safeLengthBytes), vide pour les checkpoints non attestés. */
+    public String safePrefixSha256 = "";
+    /** État explicite empêchant d'effacer seulement le hash d'un checkpoint attesté. */
+    public static final String CHECKPOINT_INTEGRITY_NONE = "NONE";
+    public static final String CHECKPOINT_INTEGRITY_SHA256 = "SHA256";
+    public static final String CHECKPOINT_INTEGRITY_LEGACY = "LEGACY_UNATTESTED";
+    public String checkpointIntegrity = CHECKPOINT_INTEGRITY_NONE;
     /** La notice correspondant à cette interruption a déjà été présentée. */
     public boolean noticeShown;
 
@@ -78,7 +85,7 @@ public final class SessionJournal {
                                     long points, int segment, long segmentPoints,
                                     int policyId, String file, long safeLengthBytes) {
         return of(sessionId, dirty, startMs, savedAtMs, recording, suspended,
-                points, segment, segmentPoints, policyId, file, safeLengthBytes, 0L);
+                points, segment, segmentPoints, policyId, file, safeLengthBytes, 0L, "");
     }
 
     /** Snapshot lié à une génération précise du segment GPX. */
@@ -88,6 +95,18 @@ public final class SessionJournal {
                                     long points, int segment, long segmentPoints,
                                     int policyId, String file, long safeLengthBytes,
                                     long segmentGeneration) {
+        return of(sessionId, dirty, startMs, savedAtMs, recording, suspended,
+                points, segment, segmentPoints, policyId, file, safeLengthBytes,
+                segmentGeneration, "");
+    }
+
+    /** Snapshot avec ancre cryptographique du préfixe déjà synchronisé. */
+    public static SessionJournal of(String sessionId, boolean dirty,
+                                    long startMs, long savedAtMs,
+                                    boolean recording, boolean suspended,
+                                    long points, int segment, long segmentPoints,
+                                    int policyId, String file, long safeLengthBytes,
+                                    long segmentGeneration, String safePrefixSha256) {
         SessionJournal j = new SessionJournal();
         j.sessionId = normalizeSessionId(sessionId);
         if (j.sessionId.isEmpty()) j.sessionId = newSessionId();
@@ -105,12 +124,50 @@ public final class SessionJournal {
         j.file = normalizeFileName(file);
         j.segmentGeneration = Math.max(0L, segmentGeneration);
         j.safeLengthBytes = Math.max(0L, safeLengthBytes);
+        j.setCheckpointAnchor(safePrefixSha256);
         return j;
     }
 
     /** La session reste voulue même lorsque l'acquisition est temporairement suspendue. */
     public boolean isUnexpectedSessionInterruption() {
         return dirty;
+    }
+
+    /** Met à jour ensemble l'ancre et son état explicite (attesté/legacy/aucun). */
+    public void setCheckpointAnchor(String sha256) {
+        String value = sha256 == null ? "" : sha256;
+        if (safeLengthBytes <= 0L) {
+            if (!value.isEmpty())
+                throw new IllegalArgumentException("Ancre SHA-256 sans longueur de checkpoint");
+            safePrefixSha256 = "";
+            checkpointIntegrity = CHECKPOINT_INTEGRITY_NONE;
+        } else if (value.isEmpty()) {
+            safePrefixSha256 = "";
+            checkpointIntegrity = CHECKPOINT_INTEGRITY_LEGACY;
+        } else {
+            if (!GpxPrefixDigestOutputStream.isSha256(value))
+                throw new IllegalArgumentException("Ancre SHA-256 de checkpoint invalide");
+            safePrefixSha256 = value;
+            checkpointIntegrity = CHECKPOINT_INTEGRITY_SHA256;
+        }
+    }
+
+    /** Contrat strict des trois états sérialisés. */
+    public boolean hasConsistentCheckpointIntegrityState() {
+        if (safeLengthBytes < 0L || checkpointIntegrity == null) return false;
+        if (safeLengthBytes == 0L)
+            return safePrefixSha256.isEmpty() && CHECKPOINT_INTEGRITY_NONE.equals(checkpointIntegrity);
+        if (CHECKPOINT_INTEGRITY_SHA256.equals(checkpointIntegrity))
+            return GpxPrefixDigestOutputStream.isSha256(safePrefixSha256);
+        return CHECKPOINT_INTEGRITY_LEGACY.equals(checkpointIntegrity)
+                && safePrefixSha256.isEmpty();
+    }
+
+    /** Le checkpoint porte une empreinte SHA-256 vérifiable du préfixe exact. */
+    public boolean isCheckpointIntegrityAttested() {
+        return safeLengthBytes > 0L
+                && CHECKPOINT_INTEGRITY_SHA256.equals(checkpointIntegrity)
+                && GpxPrefixDigestOutputStream.isSha256(safePrefixSha256);
     }
 
     /** Un fichier GPX actif peut avoir besoin d'une réparation après un crash. */
@@ -120,7 +177,9 @@ public final class SessionJournal {
     }
 
     public String toText() {
-        StringBuilder sb = new StringBuilder(384);
+        if (!hasConsistentCheckpointIntegrityState())
+            throw new IllegalStateException("État du checkpoint et de son ancre incohérent");
+        StringBuilder sb = new StringBuilder(448);
         sb.append("format=").append(FORMAT_VERSION).append('\n');
         sb.append("sessionId=").append(sessionId).append('\n');
         sb.append("revision=").append(revision).append('\n');
@@ -137,6 +196,8 @@ public final class SessionJournal {
         sb.append("expectedAlive=").append(expectedAlive).append('\n');
         sb.append("segmentGeneration=").append(segmentGeneration).append('\n');
         sb.append("safeLength=").append(safeLengthBytes).append('\n');
+        sb.append("safePrefixSha256=").append(safePrefixSha256).append('\n');
+        sb.append("checkpointIntegrity=").append(checkpointIntegrity).append('\n');
         sb.append("noticeShown=").append(noticeShown).append('\n');
         return sb.toString();
     }
@@ -158,6 +219,13 @@ public final class SessionJournal {
         boolean sawDirty = false;
         boolean invalidCriticalBoolean = false;
         boolean sawExpectedAlive = false;
+        boolean sawCheckpointLength = false;
+        boolean sawCheckpointHash = false;
+        boolean invalidCheckpointHash = false;
+        boolean invalidCheckpointLength = false;
+        boolean sawCheckpointIntegrity = false;
+        String parsedCheckpointIntegrity = "";
+        boolean invalidCheckpointIntegrity = false;
 
         for (String raw : text.split("\\n")) {
             String line = raw.trim();
@@ -185,7 +253,29 @@ public final class SessionJournal {
                     case "segmentPoints":j.segmentPoints = parseLongSafely(val, 0L); break;
                     case "policy":       j.policyId = parseIntSafely(val, 0); break;
                     case "segmentGeneration": j.segmentGeneration = parseLongSafely(val, 0L); break;
-                    case "safeLength":   j.safeLengthBytes = parseLongSafely(val, 0L); break;
+                    case "safeLength":
+                        sawCheckpointLength = true;
+                        try {
+                            j.safeLengthBytes = Long.parseLong(val);
+                            if (j.safeLengthBytes < 0L) invalidCheckpointLength = true;
+                        } catch (NumberFormatException invalidLength) {
+                            invalidCheckpointLength = true;
+                        }
+                        break;
+                    case "safePrefixSha256":
+                        sawCheckpointHash = true;
+                        if (val.isEmpty()) j.safePrefixSha256 = "";
+                        else if (GpxPrefixDigestOutputStream.isSha256(val)) j.safePrefixSha256 = val;
+                        else invalidCheckpointHash = true;
+                        break;
+                    case "checkpointIntegrity":
+                        sawCheckpointIntegrity = true;
+                        parsedCheckpointIntegrity = val;
+                        if (!CHECKPOINT_INTEGRITY_NONE.equals(val)
+                                && !CHECKPOINT_INTEGRITY_SHA256.equals(val)
+                                && !CHECKPOINT_INTEGRITY_LEGACY.equals(val))
+                            invalidCheckpointIntegrity = true;
+                        break;
                     case "recording": {
                         Boolean parsed = parseBooleanNullable(val);
                         if (parsed == null) invalidCriticalBoolean = true;
@@ -224,7 +314,13 @@ public final class SessionJournal {
             }
         }
         if (!sawAnyKey || invalidFormat || invalidSessionId || invalidCriticalBoolean
-                || !sawDirty || format < 1 || format > FORMAT_VERSION) return null;
+                || invalidCheckpointHash || invalidCheckpointLength || !sawDirty
+                || format < 1 || format > FORMAT_VERSION
+                || (format >= 6 && (!sawCheckpointLength || !sawCheckpointHash
+                    || !sawCheckpointIntegrity || invalidCheckpointIntegrity))
+                // The new anchor keys did not exist in v1-v5. Refuse a simple
+                // format-number downgrade that leaves v6 metadata behind.
+                || (format < 6 && (sawCheckpointHash || sawCheckpointIntegrity))) return null;
 
         j.startMs = Math.max(0L, j.startMs);
         j.savedAtMs = Math.max(0L, j.savedAtMs);
@@ -232,7 +328,16 @@ public final class SessionJournal {
         j.segment = Math.max(0, j.segment);
         j.segmentPoints = Math.max(0L, j.segmentPoints);
         j.segmentGeneration = Math.max(0L, j.segmentGeneration);
-        j.safeLengthBytes = Math.max(0L, j.safeLengthBytes);
+        if (format >= 6) {
+            j.checkpointIntegrity = parsedCheckpointIntegrity;
+            if (!j.hasConsistentCheckpointIntegrityState()) return null;
+        } else {
+            // Les formats 1 à 5 n'ont pas de marqueur d'attestation. Une
+            // longueur positive sans hash reste explicitement legacy lors de
+            // sa prochaine sérialisation en format 6.
+            if (j.safeLengthBytes <= 0L && !j.safePrefixSha256.isEmpty()) return null;
+            j.setCheckpointAnchor(j.safePrefixSha256);
+        }
         j.revision = Math.max(1L, j.revision);
         j.file = normalizeFileName(j.file);
 
@@ -262,7 +367,10 @@ public final class SessionJournal {
         if (safeLengthBytes > 0L) {
             return "Enregistrement GPX interrompu : " + file + " (préfixe synchronisé : "
                     + safeLengthBytes + " octets ; " + n
-                    + " points connus au dernier état). La fin du fichier doit être vérifiée.";
+                    + " points connus au dernier état ; "
+                    + (isCheckpointIntegrityAttested()
+                        ? "ancre SHA-256 disponible" : "checkpoint historique non attesté par SHA-256")
+                    + "). La fin du fichier doit être vérifiée.";
         }
         if (n > 0L) {
             return "Enregistrement GPX interrompu : " + file + " (" + n

@@ -199,12 +199,19 @@ public final class SessionStore {
     public static boolean clearRecoverySegment(Context ctx, String sessionId,
                                                long generation, String fileName,
                                                long safeLengthBytes) {
+        return clearRecoverySegment(ctx, sessionId, generation, fileName, safeLengthBytes, "");
+    }
+
+    public static boolean clearRecoverySegment(Context ctx, String sessionId,
+                                               long generation, String fileName,
+                                               long safeLengthBytes, String sha256) {
         if (ctx == null || sessionId == null || sessionId.isEmpty()
-                || fileName == null || fileName.isEmpty() || safeLengthBytes <= 0L) return false;
+                || fileName == null || fileName.isEmpty() || safeLengthBytes <= 0L
+                || (!sha256.isEmpty() && !GpxPrefixDigestOutputStream.isSha256(sha256))) return false;
         synchronized (LOCK) {
             RecoveryRegistry registry = readRegistryLocked(ctx);
             if (registry == null) return !hasRegistryState(ctx);
-            if (!registry.removeSegment(sessionId, generation, fileName, safeLengthBytes)) return false;
+            if (!registry.removeSegment(sessionId, generation, fileName, safeLengthBytes, sha256)) return false;
             return writeRegistryLocked(ctx, registry);
         }
     }
@@ -304,11 +311,25 @@ public final class SessionStore {
                         // réservation du fichier : garder l'identité déjà liée.
                         journal.file = current.file;
                         journal.safeLengthBytes = current.safeLengthBytes;
+                        journal.setCheckpointAnchor(current.safePrefixSha256);
                     } else if (journal.file.equals(current.file)) {
                         // Un snapshot UI plus ancien ne peut pas faire régresser
-                        // le dernier préfixe confirmé par FileDescriptor.sync().
-                        journal.safeLengthBytes = Math.max(journal.safeLengthBytes,
-                                current.safeLengthBytes);
+                        // le dernier préfixe synchronisé ni perdre son ancre SHA-256.
+                        if (journal.safeLengthBytes < current.safeLengthBytes) {
+                            journal.safeLengthBytes = current.safeLengthBytes;
+                            journal.setCheckpointAnchor(current.safePrefixSha256);
+                        } else if (journal.safeLengthBytes == current.safeLengthBytes) {
+                            if (journal.safePrefixSha256.isEmpty()) {
+                                journal.setCheckpointAnchor(current.safePrefixSha256);
+                            } else if (!current.safePrefixSha256.isEmpty()
+                                    && !journal.safePrefixSha256.equals(current.safePrefixSha256)) {
+                                return false;
+                            }
+                        } else if (!current.safePrefixSha256.isEmpty()
+                                && journal.safePrefixSha256.isEmpty()) {
+                            // Refuser une avancée non attestée après un jalon haché.
+                            return false;
+                        }
                     } else if (!current.file.isEmpty()) {
                         // Deux noms différents pour une même génération indiquent
                         // un snapshot incohérent : ne pas changer de fichier.
@@ -360,6 +381,7 @@ public final class SessionStore {
             current.segmentGeneration = segmentGeneration;
             current.file = probe.file;
             current.safeLengthBytes = 0L;
+            current.setCheckpointAnchor("");
             current.segmentPoints = 0L;
             current.savedAtMs = System.currentTimeMillis();
             current.revision = current.revision == Long.MAX_VALUE
@@ -372,14 +394,31 @@ public final class SessionStore {
      * Enregistre uniquement un préfixe déjà flushé puis synchronisé sur le FD.
      * Le nom ET la génération doivent correspondre au segment encore courant.
      */
+    /** Compatibilité historique : ne crée pas d'ancre pour un nouvel offset. */
     public static boolean updateCheckpoint(Context ctx, String expectedSessionId,
                                            long segmentGeneration, String fileName,
                                            long safeLengthBytes) {
-        if (expectedSessionId == null || expectedSessionId.trim().isEmpty()
+        return updateCheckpointInternal(ctx, expectedSessionId, segmentGeneration,
+                fileName, safeLengthBytes, "");
+    }
+
+    /** Met à jour le checkpoint avec le SHA-256 exact du préfixe synchronisé. */
+    public static boolean updateCheckpoint(Context ctx, String expectedSessionId,
+                                           long segmentGeneration, String fileName,
+                                           long safeLengthBytes, String sha256) {
+        if (!GpxPrefixDigestOutputStream.isSha256(sha256)) return false;
+        return updateCheckpointInternal(ctx, expectedSessionId, segmentGeneration,
+                fileName, safeLengthBytes, sha256);
+    }
+
+    private static boolean updateCheckpointInternal(Context ctx, String expectedSessionId,
+                                                    long segmentGeneration, String fileName,
+                                                    long safeLengthBytes, String sha256) {
+        if (ctx == null || expectedSessionId == null || expectedSessionId.trim().isEmpty()
                 || segmentGeneration < 0L || safeLengthBytes <= 0L) return false;
         SessionJournal probe = SessionJournal.of(expectedSessionId, true,
                 0L, 0L, true, false, 0L, 0, 0L, 0, fileName, safeLengthBytes,
-                segmentGeneration);
+                segmentGeneration, sha256);
         if (probe.file.isEmpty()) return false;
         synchronized (LOCK) {
             SessionJournal current = readLocked(ctx);
@@ -389,10 +428,29 @@ public final class SessionStore {
                     && current.file.equals(probe.file)) {
                 if (safeLengthBytes < current.safeLengthBytes) return false;
                 if (safeLengthBytes == current.safeLengthBytes) {
-                    return !RecoveryRegistry.isEligible(current)
-                            || upsertRecoveryLocked(ctx, current);
+                    if (!sha256.isEmpty() && !current.safePrefixSha256.isEmpty()
+                            && !current.safePrefixSha256.equals(sha256)) return false;
+                    if (sha256.isEmpty() || !current.safePrefixSha256.isEmpty()) {
+                        return !RecoveryRegistry.isEligible(current)
+                                || upsertRecoveryLocked(ctx, current);
+                    }
+                    // Format 1–5 checkpoints can be upgraded without changing
+                    // their byte offset: the source prefix is hashed now, not
+                    // retroactively claimed to have been attested in the past.
+                    current.setCheckpointAnchor(sha256);
+                    current.savedAtMs = Math.max(current.savedAtMs, now);
+                    current.revision = current.revision == Long.MAX_VALUE
+                            ? Long.MAX_VALUE : current.revision + 1L;
+                    if (RecoveryRegistry.isEligible(current)
+                            && !upsertRecoveryLocked(ctx, current)) return false;
+                    return writeLocked(ctx, current);
+                }
+                if (sha256.isEmpty() && !current.safePrefixSha256.isEmpty()) {
+                    // Ne jamais remplacer une ancre connue par un offset non attesté.
+                    return false;
                 }
                 current.safeLengthBytes = safeLengthBytes;
+                current.setCheckpointAnchor(sha256);
                 current.savedAtMs = Math.max(current.savedAtMs, now);
                 current.revision = current.revision == Long.MAX_VALUE
                         ? Long.MAX_VALUE : current.revision + 1L;
@@ -409,14 +467,13 @@ public final class SessionStore {
             RecoveryRegistry registry = readRegistryLocked(ctx);
             if (registry == null) return false;
             if (!registry.advanceCheckpoint(expectedSessionId, segmentGeneration,
-                    probe.file, safeLengthBytes, now)) {
+                    probe.file, safeLengthBytes, now, sha256)) {
                 // Un segment dont l'ouverture était encore en file peut publier
                 // son premier checkpoint après le START d'une autre session.
-                // L'appel n'arrive qu'après flush + fd.sync sur le writer exact :
-                // créer alors un snapshot minimal est sûr, même sans journal actif.
+                // L'appel n'arrive qu'après flush + fd.sync + empreinte du writer exact.
                 SessionJournal detached = SessionJournal.of(expectedSessionId, true,
                         0L, now, true, false, 0L, 0, 0L, 0,
-                        probe.file, safeLengthBytes, segmentGeneration);
+                        probe.file, safeLengthBytes, segmentGeneration, sha256);
                 if (!registry.upsert(detached)) return false;
             }
             return writeRegistryLocked(ctx, registry);

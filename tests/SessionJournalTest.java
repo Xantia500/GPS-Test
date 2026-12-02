@@ -166,13 +166,91 @@ public class SessionJournalTest {
         ok("session-123".equals(checkpointRoundTrip.sessionId), "identité stable après parsing");
         ok(checkpointRoundTrip.safeLengthBytes == 123_456L, "offset checkpoint conservé");
         ok(checkpointRoundTrip.segmentGeneration == 0L, "les API historiques gardent une génération nulle");
-        ok(checkpoint.toText().contains("format=5\n"), "le format 5 annonce la génération du segment");
+        ok(checkpoint.toText().contains("format=6\n"), "le format 6 annonce l'ancre cryptographique du checkpoint");
         SessionJournal generationRoundTrip = SessionJournal.of("session-123", true,
                 10L, 20L, true, false, 9_000L, 4, 500L, 2,
                 "trace-reprise.gpx", 123_456L, 42L);
         SessionJournal generationBack = SessionJournal.parse(generationRoundTrip.toText());
         ok(generationBack != null && generationBack.segmentGeneration == 42L,
                 "la génération du segment survit au round-trip du format 5");
+        String anchor = repeat('a', 64);
+        SessionJournal attested = SessionJournal.of("attested-session", true,
+                10L, 20L, true, false, 9_000L, 4, 500L, 2,
+                "trace-attested.gpx", 123_456L, 42L, anchor);
+        SessionJournal attestedBack = SessionJournal.parse(attested.toText());
+        ok(attestedBack != null && anchor.equals(attestedBack.safePrefixSha256)
+                        && attestedBack.isCheckpointIntegrityAttested(),
+                "l'ancre SHA-256 exacte survit au round-trip du format 6");
+        ok(attested.toText().contains("safePrefixSha256=" + anchor + "\n"),
+                "le journal persiste explicitement l'ancre de préfixe");
+        ok(attested.toText().contains("checkpointIntegrity=SHA256\n"),
+                "le format 6 marque explicitement le checkpoint comme attesté");
+        SessionJournal strippedInMemory = SessionJournal.parse(attested.toText());
+        strippedInMemory.safePrefixSha256 = "";
+        boolean strippedWriteRejected = false;
+        try { strippedInMemory.toText(); }
+        catch (IllegalStateException expected) { strippedWriteRejected = true; }
+        ok(strippedWriteRejected,
+                "la sérialisation refuse un état mémoire dont seul le hash a été effacé");
+        SessionJournal oldFive = SessionJournal.parse("format=5\nsessionId=legacy-v5\n"
+                + "dirty=true\nrecording=true\nsuspended=false\nfile=old-v5.gpx\n"
+                + "safeLength=2048\nsegmentGeneration=7\n");
+        ok(oldFive != null && oldFive.safeLengthBytes == 2048L
+                        && oldFive.safePrefixSha256.isEmpty()
+                        && SessionJournal.CHECKPOINT_INTEGRITY_LEGACY.equals(oldFive.checkpointIntegrity)
+                        && !oldFive.isCheckpointIntegrityAttested(),
+                "un checkpoint format 5 reste lisible et explicitement non attesté");
+        ok(oldFive.toText().contains("checkpointIntegrity=LEGACY_UNATTESTED\n"),
+                "la migration format 5 vers format 6 conserve le statut non attesté");
+        SessionJournal migratedLegacy = SessionJournal.parse(oldFive.toText());
+        ok(migratedLegacy != null
+                        && SessionJournal.CHECKPOINT_INTEGRITY_LEGACY.equals(migratedLegacy.checkpointIntegrity)
+                        && migratedLegacy.safePrefixSha256.isEmpty(),
+                "un checkpoint legacy reste explicitement legacy après round-trip format 6");
+        ok(SessionJournal.parse("format=6\nsessionId=bad-hash\ndirty=true\n"
+                        + "recording=true\nsuspended=false\nfile=bad.gpx\n"
+                        + "safeLength=100\nsafePrefixSha256=abcd\ncheckpointIntegrity=SHA256\n") == null,
+                "une ancre SHA-256 mal formée rend le journal illisible sans défaut silencieux");
+        ok(SessionJournal.parse("format=6\nsessionId=stripped-hash\ndirty=true\n"
+                        + "recording=true\nsuspended=false\nfile=bad.gpx\n"
+                        + "safeLength=100\nsafePrefixSha256=\ncheckpointIntegrity=SHA256\n") == null,
+                "effacer seulement le hash d'un checkpoint SHA256 est détecté");
+        ok(SessionJournal.parse("format=6\nsessionId=wrong-status\ndirty=true\n"
+                        + "recording=true\nsuspended=false\nfile=bad.gpx\n"
+                        + "safeLength=100\nsafePrefixSha256=\ncheckpointIntegrity=NONE\n") == null,
+                "un checkpoint positif ne peut pas être marqué NONE");
+        ok(SessionJournal.parse("format=5\nsessionId=downgrade\ndirty=true\n"
+                        + "recording=true\nsuspended=false\nfile=bad.gpx\n"
+                        + "safeLength=100\nsafePrefixSha256=" + anchor + "\n"
+                        + "checkpointIntegrity=SHA256\n") == null,
+                "une simple rétrogradation du numéro de format avec métadonnées v6 est refusée");
+        ok(SessionJournal.parse("format=6\nsessionId=missing-hash\ndirty=true\n"
+                        + "recording=true\nsuspended=false\nfile=missing.gpx\n"
+                        + "safeLength=100\ncheckpointIntegrity=LEGACY_UNATTESTED\n") == null,
+                "un journal format 6 tronqué avant sa clé d'ancre est refusé");
+        ok(SessionJournal.parse("format=6\nsessionId=missing-status\ndirty=true\n"
+                        + "recording=true\nsuspended=false\nfile=missing.gpx\n"
+                        + "safeLength=100\nsafePrefixSha256=\n") == null,
+                "un journal format 6 sans marqueur d'intégrité est refusé");
+        ok(SessionJournal.parse("format=6\nsessionId=missing-length\ndirty=true\n"
+                        + "recording=true\nsuspended=false\nfile=missing.gpx\n"
+                        + "safePrefixSha256=\ncheckpointIntegrity=NONE\n") == null,
+                "un journal format 6 sans longueur de checkpoint est refusé");
+        ok(SessionJournal.parse("format=6\nsessionId=negative-checkpoint\ndirty=true\n"
+                        + "recording=true\nsuspended=false\nfile=bad.gpx\n"
+                        + "safeLength=-1\nsafePrefixSha256=\ncheckpointIntegrity=NONE\n") == null,
+                "une longueur de checkpoint négative n'est pas normalisée en absence de checkpoint");
+        ok(SessionJournal.parse("format=6\nsessionId=invalid-checkpoint\ndirty=true\n"
+                        + "recording=true\nsuspended=false\nfile=bad.gpx\n"
+                        + "safeLength=unknown\nsafePrefixSha256=\ncheckpointIntegrity=NONE\n") == null,
+                "une longueur de checkpoint non numérique rend le journal illisible");
+        boolean malformedFactoryRejected = false;
+        try {
+            SessionJournal.of("bad-factory-hash", true, 10L, 20L, true, false,
+                    1L, 1, 1L, 0, "bad-factory.gpx", 100L, 1L, "not-a-sha256");
+        } catch (IllegalArgumentException expected) { malformedFactoryRejected = true; }
+        ok(malformedFactoryRejected,
+                "la factory ne dégrade pas silencieusement une ancre fournie mais mal formée");
         SessionJournal formatFour = SessionJournal.parse("format=4\nsessionId=legacy-v4\n"
                 + "dirty=true\nrecording=true\nsuspended=false\nfile=old.gpx\nsafeLength=2048\n");
         ok(formatFour != null && formatFour.segmentGeneration == 0L
@@ -212,6 +290,12 @@ public class SessionJournalTest {
         System.out.println("\n---------------------------------------------");
         System.out.println("RESULTAT : " + pass + " reussis, " + fail + " echoues");
         if (fail > 0) System.exit(1);
+    }
+
+    static String repeat(char value, int count) {
+        StringBuilder out = new StringBuilder(count);
+        for (int i = 0; i < count; i++) out.append(value);
+        return out.toString();
     }
 
     static void section(String name) {

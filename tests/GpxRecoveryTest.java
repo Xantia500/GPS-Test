@@ -20,6 +20,7 @@ public final class GpxRecoveryTest {
         rejectsDocumentsWithoutTrackSegmentsAndCleansTemporaryFiles();
         rejectsExcessiveXmlDepthAndAttributeCounts();
         detectsSameLengthSourceMutationWithPrefixDigest();
+        verifiesPersistedCheckpointAnchorBeforeRecovery();
         concurrentRecoveryCallsPublishOnlyOneCopy();
         reusesAnIdenticalRecoveredCopyAndNeverOverwritesAConflict();
         System.out.printf("GpxRecoveryTest : %d réussis, 0 échoués%n", passed);
@@ -35,6 +36,8 @@ public final class GpxRecoveryTest {
         File source = write(dir, name, original);
         GpxRecovery.Result result = GpxRecovery.recover(dir, name, durable.length);
         check(result.isSuccess(), "un préfixe GPX 1.1 durable est récupéré");
+        check(!result.checkpointHashAvailable && !result.checkpointHashVerified,
+                "un appel historique sans ancre reste explicitement non attesté");
         check(result.footerWasAdded, "le pied est ajouté lorsque le préfixe est ouvert");
         check((prefix + GpxWriter.footer()).equals(read(new File(dir, result.recoveredFileName))),
                 "la copie contient exactement le préfixe durable puis le pied, sans queue non synchronisée");
@@ -201,6 +204,36 @@ public final class GpxRecoveryTest {
         check(countSuffix(attributesDir, "_RECUPEREE.gpx") == 0,
                 "aucune copie n'est publiée pour un élément trop riche en attributs");
         cleanup(attributesDir);
+    }
+
+    private static void verifiesPersistedCheckpointAnchorBeforeRecovery() throws Exception {
+        File dir = Files.createTempDirectory("gpstest-recovery-anchor-").toFile();
+        String prefix = validPrefix(GpxWriter.Version.V11);
+        byte[] prefixBytes = bytes(prefix);
+        byte[] original = bytes(prefix + "UNSYNCED-TAIL");
+        File source = write(dir, "anchored.gpx", original);
+        String anchor = GpxPrefixDigestOutputStream.sha256Prefix(source, prefixBytes.length);
+        GpxRecovery.Result verified = GpxRecovery.recover(
+                dir, "anchored.gpx", prefixBytes.length, anchor);
+        check(verified.isSuccess() && verified.checkpointHashAvailable
+                        && verified.checkpointHashVerified,
+                "une récupération vérifie l'ancre SHA-256 du préfixe avant publication");
+        check(verified.message.contains("Ancre SHA-256 vérifiée"),
+                "le résultat mentionne explicitement la vérification cryptographique");
+
+        String tamperedPrefix = prefix.replace("lon=\"2.2000000\"", "lon=\"2.3000000\"");
+        byte[] tampered = bytes(tamperedPrefix + "UNSYNCED-TAIL");
+        write(dir, "tampered.gpx", tampered);
+        GpxRecovery.Result rejected = GpxRecovery.recover(
+                dir, "tampered.gpx", prefixBytes.length, anchor);
+        check(rejected.status == GpxRecovery.Status.CHECKPOINT_HASH_MISMATCH
+                        && rejected.checkpointHashAvailable && !rejected.checkpointHashVerified,
+                "une mutation de même longueur du préfixe est rejetée par l'ancre persistée");
+        check(Arrays.equals(tampered, Files.readAllBytes(new File(dir, "tampered.gpx").toPath())),
+                "un décalage d'empreinte ne modifie jamais la source");
+        check(!new File(dir, "tampered_RECUPEREE.gpx").exists(),
+                "aucune copie de récupération n'est publiée après mismatch SHA-256");
+        cleanup(dir);
     }
 
     private static void detectsSameLengthSourceMutationWithPrefixDigest() throws Exception {

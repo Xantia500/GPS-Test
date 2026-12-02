@@ -1,0 +1,48 @@
+GPS-Test — LOT 8C-R4.25 / MAJ36 — Résultats du 2 décembre 2026
+
+Base exacte : R4.24 / MAJ35
+SHA-256 base : d905737174407529c8acbc62ce82862404cd9dd393ba2a24b6f9b448c16bb128
+
+Banc JVM
+--------
+Commande : bash tools/run_jvm_tests.sh
+Résultat : 70 suites / 2 792 assertions / 0 échec.
+
+Vérificateurs statiques
+-----------------------
+31 scripts tools/verify_*.py exécutés individuellement avec timeout : 31/31 réussis.
+verify_checkpoint_sha256.py : 42/42.
+verify_gpx_digest_performance.py : 24/24.
+python3 -m py_compile tools/*.py : réussi.
+
+Workflow CI
+-----------
+YAML parsé avec succès.
+Job android : 44 étapes.
+Garde SHA-256 et garde performance/cadence branchées dans le job android.
+Aucun Gradle ou build Android lancé par l’assistant.
+
+Audits
+------
+Android : 23 XML / 110 sources Java.
+Cartographie : 134 fichiers, aucun moteur raster/osmdroid actif.
+UI/accessibilité : 113 contrôles.
+
+Benchmark JVM indicatif (OpenJDK 21, provider SUN)
+-------------------------------------------------
+1 Mio  : clone 0,134 ms ; fallback 2,406 ms ; 1 048 576 octets relus.
+16 Mio : clone 0,278 ms ; fallback 13,845 ms ; 16 777 216 octets relus.
+64 Mio : clone 0,138 ms ; fallback 52,885 ms ; 67 108 864 octets relus.
+Ces mesures sont locales JVM et ne représentent pas Android/OEM.
+
+Diff
+----
+7 fichiers ajoutés, 7 modifiés, aucune suppression (avant ajout des documents de livraison).
+Le correctif minimal reconstitue exactement le projet complet depuis R4.24.
+
+Validation restante
+-------------------
+Compilation Android : à confirmer par l’utilisateur via GitHub Actions.
+Android Lint : à confirmer par l’utilisateur via GitHub Actions.
+Essais OEM, stockage lent/saturé, longues sessions et consommation batterie : non exécutés.
+La compilation R4.24 n’avait pas été explicitement confirmée avant le début de R4.25.

@@ -1,0 +1,32 @@
+GPS-Test — Correctif de réalignement R4.26 / CI checkpoint SHA-256
+Date : 2 décembre 2026
+
+CAUSE RACINE
+Le jeu de sources observé sur GitHub main était hybride : TrackingService appelait les API checkpoint SHA-256, mais SessionStore, SessionJournal, GpxCheckpoint et RecoveryRegistry correspondaient encore à des versions antérieures. Les classes GpxPrefixDigestOutputStream et GpxDigestPerformanceSnapshot ainsi que deux vérificateurs SHA référencés par le workflow étaient absents. L'erreur « updateCheckpointInternal absente » était donc un symptôme exact d'un sous-système de production incomplet, et non une simple différence d'espacement dans une déclaration Java.
+
+CORRECTIF
+- Réalignement cumulatif des fichiers ajoutés/modifiés entre le projet complet R4.23 et le projet complet R4.26.
+- Ajout de tools/verify_gpx_checkpoint_source_alignment.py (32 contrôles), branché avant verify_gpx_checkpoint.py.
+- Le contrôle refuse explicitement un SessionStore pré-SHA, un journal antérieur au format 6, un GpxCheckpoint sans hash, un registre sans hash, les classes SHA manquantes, ou les tests/outils référencés absents.
+- Les vérificateurs de checkpoint/SHA n'ont pas été affaiblis.
+- Essai négatif : remplacement temporaire de SessionStore R4.26 par la version R4.23. Le nouveau contrôle échoue comme attendu sur les quatre contrats SHA absents.
+
+RÉSULTATS LOCAUX SUR LA COPIE COHÉRENTE R4.26
+- JVM : 72 suites / 2 832 assertions / 0 échec.
+- Vérificateurs statiques : 34 scripts verify_*.py exécutés individuellement, tous réussis.
+- verify_gpx_checkpoint_source_alignment.py : 32/32.
+- verify_checkpoint_sha256.py : 42/42.
+- verify_gpx_digest_performance.py : 24/24.
+- verify_gpx_checkpoint.py : tous invariants de checkpoint vérifiés.
+- py_compile tools/*.py : réussi.
+- YAML GitHub Actions : valide ; chaque script Python référencé par le workflow existe.
+- verify_android_project.py : 23 XML / 111 sources Java.
+- verify_offline_map_architecture.py : 135 fichiers, aucun moteur raster/osmdroid.
+- verify_ui_accessibility.py : 113 contrôles.
+- Les autres vérificateurs GNSS, GPX, récupération, snapshots, ViewModel, cartographie, stockage, contrastes et sauvegarde ont également réussi individuellement.
+
+VALIDATION NON EFFECTUÉE
+Aucun Gradle, assembleDebug, lintDebug, émulateur, ADB ou téléphone n'a été exécuté. La compilation Android R4.26 reste à confirmer par le propriétaire du dépôt via GitHub Actions.
+
+LIVRAISON
+Le paquet de synchronisation contient les fichiers ajoutés/modifiés depuis R4.23 jusqu'à R4.26, plus la nouvelle garde d'alignement et cette documentation. Il ne supprime aucun fichier. Il est destiné à réaligner les fichiers concernés, pas à remplacer aveuglément un dépôt possédant des changements locaux non sauvegardés. Sauvegarder le dépôt avant extraction et ne pas appliquer les anciens micro-correctifs CI/METHOD-RESOLVER séparément.

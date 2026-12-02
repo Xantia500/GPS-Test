@@ -71,7 +71,7 @@ public final class GpxRecoveryWorkflow {
         }
         synchronized (LOCK) {
             GpxRecovery.Result recovery = GpxRecovery.recover(directory,
-                    expected.file, expected.safeLengthBytes);
+                    expected.file, expected.safeLengthBytes, expected.safePrefixSha256);
             if (!recovery.isSuccess()) {
                 return failed(recovery.message, recovery);
             }
@@ -94,7 +94,11 @@ public final class GpxRecoveryWorkflow {
                             "Copie locale récupérée ; le journal a changé et reste conservé pour vérification.", null);
                 }
                 return result(Status.LOCAL_ONLY, recovery, "",
-                        "Trace récupérée dans le stockage privé de GPS-Test. Le fichier original est conservé.", null);
+                        "Trace récupérée dans le stockage privé de GPS-Test. "
+                                + (recovery.checkpointHashVerified
+                                    ? "L'ancre SHA-256 du checkpoint a été vérifiée. "
+                                    : "Checkpoint historique sans ancre SHA-256 ; seule la longueur a pu être contrôlée. ")
+                                + "Le fichier original est conservé.", null);
             }
 
             SafRecoveryAccess access = new SafRecoveryAccess(context);
@@ -143,7 +147,10 @@ public final class GpxRecoveryWorkflow {
                         + RecoveryRetentionPolicy.MIN_RETENTION_DAYS + " jours. Aucune suppression automatique n'est activée."
                     : " La publication est réussie, mais le registre de conservation n'a pas pu être mis à jour ; la copie locale sera conservée sans limite plutôt que purgée.";
             return result(Status.PUBLISHED, recovery, published.displayName,
-                    "Trace récupérée et publiée dans le dossier choisi. Le document SAF a été relu et vérifié."
+                    "Trace récupérée et publiée dans le dossier choisi. Le document SAF a été relu et vérifié. "
+                            + (recovery.checkpointHashVerified
+                                ? "L'ancre SHA-256 du checkpoint a été vérifiée. "
+                                : "Checkpoint historique sans ancre SHA-256 ; seule la longueur a pu être contrôlée. ")
                             + retentionNotice, published);
         }
     }

@@ -31,6 +31,17 @@ public final class GpxCheckpointTest {
         check(next.safeLengthBytes == 0L, "le nouveau segment repart sans offset sûr");
         check(!checkpoint.advance("segment-001.gpx", 700L), "un ancien segment ne peut plus avancer le nouveau checkpoint");
         check(checkpoint.advance("segment-002.gpx", 128L), "le nouveau segment peut confirmer son propre préfixe");
+        check(checkpoint.snapshot().safePrefixSha256.isEmpty(),
+                "un checkpoint historique de compatibilité reste sans ancre");
+        String anchor = repeat('a', 64);
+        check(checkpoint.advance("segment-002.gpx", 256L, anchor),
+                "un checkpoint nouveau accepte une ancre SHA-256 valide");
+        check(anchor.equals(checkpoint.snapshot().safePrefixSha256),
+                "le snapshot conserve l'ancre associée à sa longueur");
+        check(!checkpoint.advance("segment-002.gpx", 256L, repeat('b', 64)),
+                "une empreinte différente pour le même offset est refusée");
+        check(!checkpoint.advance("segment-002.gpx", 512L, "bad-hash"),
+                "un offset sans SHA-256 valide ne crée pas un nouveau checkpoint attesté");
 
         verifiesCrashTruncationKeepsOnlyTheLastSyncedPrefix();
 
@@ -78,6 +89,12 @@ public final class GpxCheckpointTest {
             //noinspection ResultOfMethodCallIgnored
             file.delete();
         }
+    }
+
+    private static String repeat(char value, int count) {
+        StringBuilder out = new StringBuilder(count);
+        for (int i = 0; i < count; i++) out.append(value);
+        return out.toString();
     }
 
     private static void check(boolean condition, String message) {
